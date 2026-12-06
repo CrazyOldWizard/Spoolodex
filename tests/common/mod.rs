@@ -41,9 +41,17 @@ impl TestApp {
     }
 
     /// Close the pool, then remove the temporary directory.
+    ///
+    /// Windows can keep SQLite's file handles open for a moment after the pool
+    /// closes, so retry rather than silently leaking the directory.
     pub async fn cleanup(self) {
         self.pool.close().await;
-        std::fs::remove_dir_all(&self.dir).ok();
+        for _ in 0..20 {
+            match std::fs::remove_dir_all(&self.dir) {
+                Ok(()) => return,
+                Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        }
     }
 
     fn router(&self) -> Router {
