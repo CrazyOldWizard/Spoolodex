@@ -9,9 +9,9 @@ See [PLAN.md](./PLAN.md) for the full design and milestone breakdown.
 
 ## Status
 
-**Milestone 4 — search and voice.** Spools are full-text searchable with FTS5,
-and you can ask questions by voice or by typing them. Answers are spoken back
-where the browser supports it. Packaging, CI hardening, and plugins remain.
+**Milestone 5 — packaging.** The app is feature-complete for v1 and now
+packages for a Raspberry Pi: a static arm64 binary in a systemd service, or a
+multi-arch Docker image. See **[docs/INSTALL-PI.md](./docs/INSTALL-PI.md)**.
 
 ### Pages
 
@@ -277,6 +277,21 @@ file: sqlx runs migrations inside a transaction, and SQLite will not change
 Pi 3 and newer (aarch64). armv7 remains a fallback target. No local ML, no
 Postgres, and no compiling on the device — build on a desktop or in CI.
 
+## Installing on a Pi
+
+See **[docs/INSTALL-PI.md](./docs/INSTALL-PI.md)** for the full walkthrough
+(binary + systemd, or Docker), configuration, HTTPS for the phone camera, and
+backups.
+
+The short version, from Windows:
+
+```powershell
+.\scripts\package-pi.ps1          # -> dist\spoolodex-<version>-aarch64-...-musl.tar.gz
+scp dist\*.tar.gz pi@<pi>:/tmp/
+ssh pi@<pi>
+#   tar -xzf /tmp/spoolodex-*.tar.gz -C /tmp && cd /tmp/spoolodex-* && sudo ./install.sh
+```
+
 ## Cross-compile
 
 Don't compile on the Pi. For an aarch64 static binary from Windows or Linux
@@ -289,13 +304,13 @@ cargo zigbuild --release --target aarch64-unknown-linux-musl
 ```
 
 Result: `target/aarch64-unknown-linux-musl/release/spoolodex`, a statically
-linked binary around **6.2 MB** — well under the 10 MB budget. Copy it to the Pi
-and run it with `DATA_DIR=/srv/spoolodex`.
+linked binary around **6.2 MB** — well under the 10 MB budget.
+
 For armv7 (Pi 2), substitute `armv7-unknown-linux-musleabihf`.
 
-Docker `buildx` remains the supported multi-arch path once Docker is available:
-`docker buildx build --platform linux/arm64 -t spoolodex .`
-
+Docker `buildx` covers multi-arch once Docker is available: CI builds the image
+on every push and runs it, and the release workflow publishes
+`linux/amd64` + `linux/arm64` to GHCR on a `v*` tag.
 ## Layout
 
 ```

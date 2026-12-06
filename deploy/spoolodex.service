@@ -1,0 +1,39 @@
+[Unit]
+Description=Spoolodex 3D printer filament tracker
+Documentation=https://github.com/CrazyOldWizard/Spoolodex
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=spoolodex
+Group=spoolodex
+WorkingDirectory=/srv/spoolodex
+Environment=DATA_DIR=/srv/spoolodex/data
+Environment=RUST_LOG=info
+
+# Uncomment both to serve HTTPS. The phone camera and Web NFC need it.
+#Environment=TLS_CERT=/srv/spoolodex/cert.pem
+#Environment=TLS_KEY=/srv/spoolodex/key.pem
+
+# Uncomment to enable cloud vision.
+#Environment=VISION_PROVIDER=openai
+#Environment=OPENAI_API_KEY=sk-...
+
+ExecStart=/usr/local/bin/spoolodex
+Restart=on-failure
+RestartSec=3
+
+# Hardening: the service only ever needs to write its own data directory.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/srv/spoolodex/data
+
+[Install]
+WantedBy=multi-user.target

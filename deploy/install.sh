@@ -1,0 +1,51 @@
+#!/bin/sh
+# Install Spoolodex from this directory on a Debian / Raspberry Pi OS system.
+#
+#   sudo ./install.sh
+#
+# Expects `spoolodex` and `spoolodex.service` to sit next to this script.
+set -eu
+
+BIN=/usr/local/bin/spoolodex
+DATA_ROOT=/srv/spoolodex
+UNIT=/etc/systemd/system/spoolodex.service
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "Run this with sudo: sudo ./install.sh" >&2
+    exit 1
+fi
+
+if [ ! -f ./spoolodex ]; then
+    echo "No 'spoolodex' binary beside this script." >&2
+    exit 1
+fi
+
+# Service account: no login, no home, no shell.
+if ! id -u spoolodex >/dev/null 2>&1; then
+    useradd --system --no-create-home --shell /usr/sbin/nologin spoolodex
+fi
+
+install -d -o spoolodex -g spoolodex "$DATA_ROOT/data"
+install -m 0755 ./spoolodex "$BIN"
+install -m 0644 ./spoolodex.service "$UNIT"
+
+systemctl daemon-reload
+systemctl enable spoolodex
+systemctl restart spoolodex
+
+sleep 2
+if ! systemctl is-active --quiet spoolodex; then
+    echo "Spoolodex failed to start. Recent log:" >&2
+    journalctl -u spoolodex --no-pager --lines=20 >&2
+    exit 1
+fi
+
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+
+echo
+echo "Spoolodex is installed and running."
+echo "  Open:    http://${IP:-localhost}:8080/"
+echo "  Data:    $DATA_ROOT/data  (back this up)"
+echo "  Logs:    journalctl -u spoolodex -f"
+echo
+echo "The phone camera and Web NFC need HTTPS. See docs/INSTALL-PI.md."

@@ -1,0 +1,97 @@
+name: Release
+
+# Publishes the multi-arch image to GHCR and attaches the Pi tarball to the
+# GitHub release. Triggered by a version tag, or manually.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Derive image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      # amd64 for a desktop, arm64 for every Pi from the 3 onwards.
+      # Pi 2 (armv7) is built separately: see docs/INSTALL-PI.md.
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  tarball:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: goto-bus-stop/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - name: Install cargo-zigbuild
+        run: cargo install cargo-zigbuild --locked
+
+      - name: Build the arm64 binary
+        run: cargo zigbuild --release --target aarch64-unknown-linux-musl
+
+      - name: Assemble the tarball
+        run: |
+          set -eu
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          stage="spoolodex-${version}-aarch64-unknown-linux-musl"
+          mkdir -p "dist/$stage"
+          cp target/aarch64-unknown-linux-musl/release/spoolodex "dist/$stage/"
+          cp deploy/spoolodex.service deploy/install.sh "dist/$stage/"
+          cp -r docs "dist/$stage/docs"
+          # Shell scripts must not carry CRLF.
+          sed -i 's/\r$//' "dist/$stage/install.sh"
+          chmod +x "dist/$stage/install.sh"
+          tar -czf "dist/$stage.tar.gz" -C dist "$stage"
+          ls -lh dist
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.tar.gz
