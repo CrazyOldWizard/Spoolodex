@@ -8,6 +8,7 @@ use tower_http::trace::TraceLayer;
 pub mod locations;
 pub mod lookup;
 pub mod pages;
+pub mod query;
 pub mod scan;
 pub mod spools;
 
@@ -70,6 +71,7 @@ fn api_router() -> Router<AppState> {
         .merge(locations::router())
         .merge(scan::router())
         .merge(lookup::router())
+        .merge(query::router())
 }
 
 async fn version() -> Json<Value> {

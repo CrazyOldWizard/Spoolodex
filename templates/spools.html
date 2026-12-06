@@ -12,6 +12,24 @@
   <p class="error">{{ error }}</p>
   {% endif %}
 
+  <form class="search-bar" method="get" action="/spools" role="search">
+    <input name="q" value="{{ query }}" placeholder="Search — try &quot;red PLA&quot; or SP-0001" />
+    <button type="submit">Search</button>
+    <button type="button" id="mic-btn" class="secondary" title="Ask by voice">🎤</button>
+  </form>
+
+  <div id="voice-answer" class="answer" hidden></div>
+  <label class="muted small speak-toggle">
+    <input type="checkbox" id="speak-toggle" checked /> Speak answers aloud
+  </label>
+
+  {% if query.is_empty() %}
+  {% else %}
+  <p class="muted small">
+    Showing matches for <strong>{{ query }}</strong> — <a href="/spools">clear</a>
+  </p>
+  {% endif %}
+
   <details class="card" {% if spools.is_empty() %}open{% endif %}>
     <summary>Add a spool</summary>
 
@@ -151,4 +169,5 @@
 
 {% block scripts %}
 <script src="/static/add.js"></script>
+<script src="/static/voice.js"></script>
 {% endblock %}

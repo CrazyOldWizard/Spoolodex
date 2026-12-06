@@ -1,8 +1,10 @@
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
+use serde::Deserialize;
 use serde_json::json;
+use sqlx::QueryBuilder;
 
 use crate::error::{AppError, AppResult};
 use crate::events::Event;
@@ -10,6 +12,12 @@ use crate::models::{Location, LocationUpdate, NewLocation, LOCATION_KINDS};
 use crate::repo;
 use crate::routes::spools::{clean, non_empty};
 use crate::routes::AppState;
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ListParams {
+    #[serde(default)]
+    q: Option<String>,
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -73,12 +81,33 @@ async fn resolve_parent(
     Ok(Some(resolved))
 }
 
-async fn list(State(state): State<AppState>) -> AppResult<Json<Vec<Location>>> {
-    let locations = sqlx::query_as::<_, Location>(
-        "SELECT * FROM locations ORDER BY coalesce(parent_id, 0), short_code",
-    )
-    .fetch_all(&state.pool)
-    .await?;
+async fn list(
+    State(state): State<AppState>,
+    Query(params): Query<ListParams>,
+) -> AppResult<Json<Vec<Location>>> {
+    let mut query: QueryBuilder<sqlx::Sqlite> =
+        QueryBuilder::new("SELECT * FROM locations WHERE 1 = 1");
+
+    if let Some(q) = non_empty(&params.q) {
+        // Locations are few, so a substring match on the three fields people
+        // actually look up is enough; a second FTS index would be overkill.
+        let pattern = format!("%{q}%");
+        query
+            .push(" AND (short_code LIKE ")
+            .push_bind(pattern.clone())
+            .push(" OR name LIKE ")
+            .push_bind(pattern.clone())
+            .push(" OR kind LIKE ")
+            .push_bind(pattern)
+            .push(")");
+    }
+
+    query.push(" ORDER BY coalesce(parent_id, 0), short_code");
+
+    let locations = query
+        .build_query_as::<Location>()
+        .fetch_all(&state.pool)
+        .await?;
 
     Ok(Json(locations))
 }

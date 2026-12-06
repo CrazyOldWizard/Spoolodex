@@ -11,6 +11,8 @@ pub mod models;
 pub mod recognizers;
 pub mod repo;
 pub mod routes;
+pub mod search;
+pub mod voice;
 
 /// Package version reported by `/version`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

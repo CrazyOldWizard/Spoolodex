@@ -42,6 +42,18 @@
     A USB barcode scanner types into the box above and presses Enter. Scan a
     spool first, then the bin or printer it goes in.
   </p>
+
+  <div class="card">
+    <h2>Ask</h2>
+    <div class="search-bar">
+      <input id="voice-input" type="text" placeholder="where is the red PLA?" />
+      <button type="button" id="mic-btn" class="secondary" title="Ask by voice">🎤</button>
+    </div>
+    <div id="voice-answer" class="answer" hidden></div>
+    <label class="muted small speak-toggle">
+      <input type="checkbox" id="speak-toggle" checked /> Speak answers aloud
+    </label>
+  </div>
 </section>
 
 <div id="camera-overlay" class="camera-overlay" hidden>
@@ -55,4 +67,5 @@
 
 {% block scripts %}
 <script src="/static/scan.js"></script>
+<script src="/static/voice.js"></script>
 {% endblock %}

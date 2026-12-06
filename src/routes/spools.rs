@@ -41,20 +41,20 @@ async fn list(
     let mut query: QueryBuilder<sqlx::Sqlite> =
         QueryBuilder::new("SELECT * FROM spools WHERE 1 = 1");
 
+    // Relevance order from full-text search; empty means nothing matched.
+    let mut ranked_ids: Vec<i64> = Vec::new();
+
     if let Some(q) = non_empty(&params.q) {
-        let pattern = format!("%{q}%");
-        query
-            .push(" AND (short_code LIKE ")
-            .push_bind(pattern.clone())
-            .push(" OR brand LIKE ")
-            .push_bind(pattern.clone())
-            .push(" OR material LIKE ")
-            .push_bind(pattern.clone())
-            .push(" OR color_name LIKE ")
-            .push_bind(pattern.clone())
-            .push(" OR notes LIKE ")
-            .push_bind(pattern)
-            .push(")");
+        ranked_ids = repo::search_spool_ids(&state.pool, q).await?;
+        if ranked_ids.is_empty() {
+            return Ok(Json(Vec::new()));
+        }
+        query.push(" AND id IN (");
+        let mut separated = query.separated(", ");
+        for id in &ranked_ids {
+            separated.push_bind(*id);
+        }
+        query.push(")");
     }
 
     if let Some(material) = non_empty(&params.material) {
@@ -70,10 +70,21 @@ async fn list(
 
     query.push(" ORDER BY short_code");
 
-    let spools = query
+    let mut spools = query
         .build_query_as::<Spool>()
         .fetch_all(&state.pool)
         .await?;
+
+    // Restore the search ranking that the SQL ordering discarded.
+    if !ranked_ids.is_empty() {
+        let position = |id: i64| {
+            ranked_ids
+                .iter()
+                .position(|candidate| *candidate == id)
+                .unwrap_or(usize::MAX)
+        };
+        spools.sort_by_key(|spool| position(spool.id));
+    }
 
     let locations = repo::location_map(&state.pool).await?;
     let views = spools

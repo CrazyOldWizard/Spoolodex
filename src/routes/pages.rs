@@ -28,6 +28,7 @@ pub fn router() -> Router<AppState> {
         .route("/spools/{id_or_code}", get(spool_detail))
         .route("/spools/{id_or_code}/photo", post(upload_photo_form))
         .route("/static/add.js", get(add_js))
+        .route("/static/voice.js", get(voice_js))
         .route("/locations", get(locations_page))
         .route("/locations/new", post(create_location_form))
         .route("/locations/{id_or_code}", get(location_detail))
@@ -52,6 +53,7 @@ struct SpoolsPage {
     materials: Vec<String>,
     locations: Vec<Location>,
     error: String,
+    query: String,
     vision_enabled: bool,
     barcode_enabled: bool,
 }
@@ -126,6 +128,8 @@ pub struct MovementRow {
 pub struct PageParams {
     #[serde(default)]
     error: Option<String>,
+    #[serde(default)]
+    q: Option<String>,
 }
 
 async fn index() -> Redirect {
@@ -154,9 +158,34 @@ async fn spools_page(
     State(state): State<AppState>,
     Query(params): Query<PageParams>,
 ) -> AppResult<Html<String>> {
-    let spools = sqlx::query_as::<_, Spool>("SELECT * FROM spools ORDER BY short_code")
-        .fetch_all(&state.pool)
-        .await?;
+    let search = params.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+
+    let spools = match search {
+        Some(query) => {
+            let ids = repo::search_spool_ids(&state.pool, query).await?;
+            if ids.is_empty() {
+                Vec::new()
+            } else {
+                let mut builder: sqlx::QueryBuilder<sqlx::Sqlite> =
+                    sqlx::QueryBuilder::new("SELECT * FROM spools WHERE id IN (");
+                let mut separated = builder.separated(", ");
+                for id in &ids {
+                    separated.push_bind(*id);
+                }
+                builder.push(")");
+                builder
+                    .build_query_as::<Spool>()
+                    .fetch_all(&state.pool)
+                    .await?
+            }
+        }
+        None => {
+            sqlx::query_as::<_, Spool>("SELECT * FROM spools ORDER BY short_code")
+                .fetch_all(&state.pool)
+                .await?
+        }
+    };
+
     let locations = repo::location_map(&state.pool).await?;
 
     let mut materials: Vec<String> = COMMON_MATERIALS.iter().map(|m| m.to_string()).collect();
@@ -180,6 +209,7 @@ async fn spools_page(
             materials,
             locations: sorted_locations,
             error: params.error.unwrap_or_default(),
+            query: search.unwrap_or_default().to_string(),
             vision_enabled: state.config.vision_enabled(),
             barcode_enabled: state.config.barcode_lookup,
         }
@@ -661,6 +691,13 @@ async fn add_js() -> Response {
     asset(
         "text/javascript; charset=utf-8",
         include_str!("../../static/add.js"),
+    )
+}
+
+async fn voice_js() -> Response {
+    asset(
+        "text/javascript; charset=utf-8",
+        include_str!("../../static/voice.js"),
     )
 }
 

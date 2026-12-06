@@ -171,6 +171,37 @@ pub async fn record_move(
     Ok(())
 }
 
+/// Ids matching free text: full-text hits first (by relevance), then code and
+/// barcode substring matches.
+///
+/// The FTS index covers brand, material, colour and notes but deliberately not
+/// `short_code`, so a code the user types has to be matched separately.
+pub async fn search_spool_ids(pool: &SqlitePool, query: &str) -> AppResult<Vec<i64>> {
+    let mut ranked = Vec::new();
+
+    if let Some(expression) = crate::search::fts_query(query) {
+        ranked = sqlx::query_scalar::<_, i64>(
+            "SELECT rowid FROM spools_fts WHERE spools_fts MATCH ? ORDER BY rank",
+        )
+        .bind(expression)
+        .fetch_all(pool)
+        .await?;
+    }
+
+    let pattern = format!("%{}%", query.trim());
+    let by_code = sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM spools
+         WHERE short_code LIKE ? COLLATE NOCASE OR barcode LIKE ?
+         ORDER BY short_code",
+    )
+    .bind(&pattern)
+    .bind(&pattern)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(crate::search::merge_ids(&ranked, &by_code))
+}
+
 pub async fn spool_history(
     pool: &SqlitePool,
     spool_id: i64,

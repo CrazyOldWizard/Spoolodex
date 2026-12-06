@@ -9,21 +9,54 @@ See [PLAN.md](./PLAN.md) for the full design and milestone breakdown.
 
 ## Status
 
-**Milestone 3 — add-spool automation.** A new spool can be created from a
-retail barcode, from a photo of the label, or by hand. Photos are downscaled and
-cached locally. Vision needs an API key; barcode lookup needs none. Voice and
-full-text search are still to come.
+**Milestone 4 — search and voice.** Spools are full-text searchable with FTS5,
+and you can ask questions by voice or by typing them. Answers are spoken back
+where the browser supports it. Packaging, CI hardening, and plugins remain.
 
 ### Pages
 
 | Path | Purpose |
 |---|---|
-| `/scan` | Scan a spool, then a bin. Auto-focuses the input for USB HID scanners; "Scan with camera" opens a fullscreen reader |
+| `/scan` | Scan a spool, then a bin. Auto-focuses the input for USB HID scanners; has a mic for spoken questions |
 | `/scan/{code}` | Deep link for an NFC tag or QR label — auto-submits the code, then drops it from the URL |
-| `/spools` · `/spools/{id_or_code}` | Spool list / detail. The add form has Manual, Barcode, and Photo tabs |
+| `/spools?q=` | Spool list with a search box and mic. Search covers brand, material, colour, notes, codes and barcodes |
+| `/spools/{id_or_code}` | Spool detail: photo upload, movement history, QR, NFC write |
 | `/locations` · `/locations/{id_or_code}` | Location tree / detail with contents, QR code, and NFC write |
 | `/qr/{code}` | SVG QR encoding the absolute `/scan/{code}` URL — for printing bin labels |
 | `/images/{id}.jpg` | Stored spool photo |
+
+### Search
+
+`spools_fts` is an FTS5 external-content table over brand, material, colour and
+notes, kept in sync by triggers. User text is never handed to FTS5 raw: it is
+split into alphanumeric terms, each becomes a prefix query, so `prus` matches
+`Prusament` and a stray quote cannot cause a syntax error. Multi-word queries
+are ANDed. `short_code` and `barcode` are matched separately, because the index
+deliberately does not cover them.
+
+Locations get a plain substring search instead of a second FTS index — the table
+is small and the extra machinery would not pay for itself.
+
+### Voice
+
+Speech recognition and synthesis run in the browser, so voice adds no load to
+the Pi. The transcript is POSTed to `/api/query`, parsed by a hand-written
+tokenizer and slot filler, and answered from SQLite. Unrecognised phrasing gets
+guidance rather than an error, and bare search terms fall back to a search.
+
+| Phrasing | Intent |
+|---|---|
+| "where is the red PLA" | locations of matching spools |
+| "what bins have red PLA" | matching spools grouped by bin |
+| "what is in BIN-0001" | contents of that location |
+| "how many PETG spools" | count with filters |
+| "how many spools" | total, plus how many are unassigned |
+| "list red PLA" / "show me Prusament" | matching spools |
+| "which spools are unassigned" | spools with no location |
+| "move SP-0001 to BIN-0002" | moves the spool, recorded with source `voice` |
+
+Voice-triggered moves are supported because the phrasing is explicit; the answer
+states what happened and the page reloads to show the new state.
 
 ### Adding a spool
 
@@ -71,7 +104,7 @@ the daily quota.
 | Endpoint | Purpose |
 |---|---|
 | `GET /healthz` · `GET /version` | Liveness and build info |
-| `GET /api/spools?q=&material=&location=` | List and filter |
+| `GET /api/spools?q=&material=&location=` | List, full-text search, filters |
 | `POST /api/spools` | Create; `short_code` is generated as `SP-0001` when omitted |
 | `GET /api/spools/{id_or_code}` | Fetch one (code is case-insensitive) |
 | `PATCH /api/spools/{id_or_code}` | Update; omitted fields are left alone |
@@ -87,6 +120,7 @@ the daily quota.
 | `GET /api/lookup/barcode/{code}` | `{enabled, cached, candidates[]}` from the lookup pipeline |
 | `POST /api/lookup/photo` | Multipart upload; `{enabled, candidates[]}` from the vision provider |
 | `GET /api/config` | Which enrichment features are switched on |
+| `POST /api/query` | `{"text": "what bins have red PLA"}` → `{intent, answer, spools[], locations[]}` |
 
 `/api/scan` returns `action` as one of `awaiting_bin`, `awaiting_spool`,
 `moved`, `unknown`, or `idle`. Sessions live in SQLite with a 5-minute TTL, so
@@ -113,6 +147,10 @@ generated per kind (`BIN-0001`, `PRN-0001`, …) unless supplied.
 - **Barcode lookups are cached including misses**, for 30 days. The free tiers
   are rate limited, and a repeat lookup of an unknown code would otherwise burn
   the daily quota.
+- **Voice needs no server-side speech code.** Recognition and synthesis are
+  browser APIs, so the Pi only ever sees a text string.
+- **Locations use substring search, not FTS5.** The table is tiny; a second
+  index would be machinery without a payoff.
 
 ## Requirements
 
@@ -130,7 +168,7 @@ Then open <http://localhost:8080/> — it redirects to `/scan`. The database is
 created at `./data/spoolodex.db` along with `-wal`/`-shm` files.
 
 ```bash
-cargo test          # 48 tests: CRUD, scan flow, pages, QR, lookups, images
+cargo test          # 87 tests: CRUD, scan, pages, lookups, images, search, voice
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 ```
@@ -253,7 +291,6 @@ cargo zigbuild --release --target aarch64-unknown-linux-musl
 Result: `target/aarch64-unknown-linux-musl/release/spoolodex`, a statically
 linked binary around **6.2 MB** — well under the 10 MB budget. Copy it to the Pi
 and run it with `DATA_DIR=/srv/spoolodex`.
-
 For armv7 (Pi 2), substitute `armv7-unknown-linux-musleabihf`.
 
 Docker `buildx` remains the supported multi-arch path once Docker is available:
@@ -272,20 +309,21 @@ src/
   models.rs    serde/sqlx types
   recognizers/ vision trait, barcode providers, lookup cache
   repo.rs      shared queries and code generation
+  search.rs    FTS5 query building and result merging
+  voice/       intent parser and query answering
   routes/
     mod.rs     router assembly, AppState, health
     spools.rs  spools CRUD + move + history + photo upload
     locations.rs locations CRUD + tree validation
     scan.rs    the scan state machine
     lookup.rs  barcode and photo enrichment endpoints
+    query.rs   /api/query
     pages.rs   HTML pages, form handlers, embedded assets
 templates/     Askama templates (compiled in)
-static/        app.css, scan.js, add.js, nfc.js, vendor/ (embedded in the binary)
+static/        app.css, scan.js, add.js, nfc.js, voice.js, vendor/
 migrations/    numbered sqlx migrations
 tests/         integration tests
 ```
-
-Later milestones add `voice/`.
 
 ## License
 
