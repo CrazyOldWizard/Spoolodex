@@ -71,6 +71,26 @@ file: sqlx runs migrations inside a transaction, and SQLite will not change
 Pi 3 and newer (aarch64). armv7 remains a fallback target. No local ML, no
 Postgres, and no compiling on the device — build on a desktop or in CI.
 
+## Cross-compile
+
+Don't compile on the Pi. For an aarch64 static binary from Windows or Linux
+without Docker (uses Zig as the C toolchain so bundled SQLite cross-builds too):
+
+```bash
+rustup target add aarch64-unknown-linux-musl
+cargo install cargo-zigbuild
+cargo zigbuild --release --target aarch64-unknown-linux-musl
+```
+
+Result: `target/aarch64-unknown-linux-musl/release/spoolodex`, a statically
+linked binary around **2.6 MB** — well under the 10 MB budget. Copy it to the Pi
+and run it with `DATA_DIR=/srv/spoolodex`.
+
+For armv7 (Pi 2), substitute `armv7-unknown-linux-musleabihf`.
+
+Docker `buildx` remains the supported multi-arch path once Docker is available:
+`docker buildx build --platform linux/arm64 -t spoolodex .`
+
 ## Layout
 
 ```
