@@ -20,13 +20,17 @@ COPY Cargo.toml Cargo.lock ./
 RUN mkdir -p src \
     && printf 'fn main() {}\n' > src/main.rs \
     && printf '' > src/lib.rs \
-    && cargo build --release --locked \
-    && rm -rf src \
-    && rm -rf target/release/spoolodex target/release/deps/spoolodex* \
-              target/release/.fingerprint/spoolodex-*
+    && cargo build --release --locked
 
 COPY . .
-RUN cargo build --release --locked
+
+# `cargo clean -p` is not optional: BuildKit may reuse the layer above, and a
+# plain `cargo build` has been observed to consider the placeholder's
+# fingerprint still fresh, silently shipping the 373 KB placeholder binary.
+# The size assertion makes that failure loud instead of mysterious.
+RUN cargo clean -p spoolodex --release \
+    && cargo build --release --locked \
+    && test "$(stat -c %s target/release/spoolodex)" -gt 1000000
 
 FROM alpine:3.20 AS runtime
 
