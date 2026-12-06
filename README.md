@@ -277,6 +277,22 @@ file: sqlx runs migrations inside a transaction, and SQLite will not change
 Pi 3 and newer (aarch64). armv7 remains a fallback target. No local ML, no
 Postgres, and no compiling on the device — build on a desktop or in CI.
 
+## Prebuilt binaries
+
+Every release attaches builds for all five platforms:
+
+| Artifact | Runs on |
+|---|---|
+| `spoolodex-<v>-x86_64-unknown-linux-musl.tar.gz` | Any Linux x86-64, statically linked |
+| `spoolodex-<v>-aarch64-unknown-linux-musl.tar.gz` | Pi 3/4/5, Zero 2 W, other arm64 Linux |
+| `spoolodex-<v>-x86_64-pc-windows-msvc.zip` | Windows 10/11 x64 |
+| `spoolodex-<v>-aarch64-apple-darwin.tar.gz` | Apple Silicon Macs |
+| `spoolodex-<v>-x86_64-apple-darwin.tar.gz` | Intel Macs |
+
+The Linux archives also contain the systemd unit and installer. Or use the
+multi-arch Docker image, which works on all three operating systems via Docker
+Desktop.
+
 ## Installing on a Pi
 
 See **[docs/INSTALL-PI.md](./docs/INSTALL-PI.md)** for the full walkthrough
@@ -286,11 +302,15 @@ backups.
 The short version, from Windows:
 
 ```powershell
-.\scripts\package-pi.ps1          # -> dist\spoolodex-<version>-aarch64-...-musl.tar.gz
+.\scripts\package.ps1 -Target linux-arm64   # -> dist\spoolodex-<version>-aarch64-...-musl.tar.gz
 scp dist\*.tar.gz pi@<pi>:/tmp/
 ssh pi@<pi>
 #   tar -xzf /tmp/spoolodex-*.tar.gz -C /tmp && cd /tmp/spoolodex-* && sudo ./install.sh
 ```
+
+`.\scripts\package.ps1 -Target all` builds linux-arm64, linux-amd64 and
+windows-amd64 locally. macOS builds come from the release workflow, since
+Darwin binaries can only be produced on Apple hardware.
 
 ## Cross-compile
 

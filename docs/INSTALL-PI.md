@@ -34,9 +34,14 @@ Write down the first address, e.g. `192.168.1.50`. Everything below uses
 Cross-compiling from Windows (or Linux/WSL):
 
 ```powershell
-.\scripts\package-pi.ps1              # arm64: Pi 3, 4, 5, Zero 2 W
-.\scripts\package-pi.ps1 -Target armv7  # Pi 2
+.\scripts\package.ps1 -Target linux-arm64   # arm64: Pi 3, 4, 5, Zero 2 W
+.\scripts\package.ps1 -Target linux-armv7   # Pi 2
+.\scripts\package.ps1 -Target linux-amd64   # any x86-64 Linux
+.\scripts\package.ps1 -Target all           # arm64, armv7, amd64, plus a Windows zip
 ```
+
+Or grab the prebuilt archive from the GitHub release, which also includes
+macOS builds.
 
 First run only, install the toolchain:
 
