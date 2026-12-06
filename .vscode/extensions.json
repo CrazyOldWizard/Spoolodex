@@ -1,0 +1,12 @@
+{
+  "recommendations": [
+    "rust-lang.rust-analyzer",
+    "vadimcn.vscode-lldb",
+    "tamasfe.even-better-toml",
+    "fill-labs.dependi",
+    "humao.rest-client",
+    "mtxr.sqltools",
+    "mtxr.sqltools-driver-sqlite",
+    "EditorConfig.EditorConfig"
+  ]
+}

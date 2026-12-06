@@ -40,6 +40,46 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 ```
 
+## Development environment
+
+VS Code settings, tasks, and debug configs are committed in `.vscode/`.
+Recommended extensions are listed in `.vscode/extensions.json` — VS Code
+offers to install them when the folder is opened.
+
+Tasks (Ctrl+Shift+B / Terminal → Run Task): `cargo build`, `cargo test`,
+`cargo clippy`, `cargo fmt`, `cargo run`, and `cross-compile (aarch64
+linux-musl)`.
+
+Debugging: pick **Debug spoolodex (CodeLLDB)** or **Debug spoolodex (gdb)** and
+press F5. Both start the server with `DATA_DIR=./data` and `RUST_LOG=debug`.
+
+The database is registered as a SQLTools connection, so it can be browsed from
+the SQLTools sidebar once `cargo run` has created `data/spoolodex.db`.
+
+`api.http` holds request snippets for the REST Client extension.
+
+### Windows
+
+Rust on Windows defaults to the `msvc` toolchain, which needs the *Desktop
+development with C++* Visual Studio workload (headers and libs, not just the
+compiler). Without it builds fail with:
+
+```
+LINK : fatal error LNK1104: cannot open file 'msvcrt.lib'
+```
+
+Either install that workload from the Visual Studio Installer, or stay on the
+GNU toolchain, which only needs MinGW-w64:
+
+```bash
+winget install BrechtSanders.WinLibs.POSIX.UCRT
+rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --component clippy,rustfmt
+rustup override set stable-x86_64-pc-windows-gnu   # applies to this directory
+```
+
+`rustup override` is stored per-machine, so a fresh clone needs it run again.
+`unset` it with `rustup override unset` once the MSVC workload is installed.
+
 ## Configuration
 
 Precedence: environment variables → `$DATA_DIR/config.toml` → defaults.

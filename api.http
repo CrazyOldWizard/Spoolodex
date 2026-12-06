@@ -1,0 +1,10 @@
+@base = http://localhost:8080
+
+### Liveness — verifies the server and SQLite are both up
+GET {{base}}/healthz
+
+### Build info
+GET {{base}}/version
+
+### Placeholder index page
+GET {{base}}/
