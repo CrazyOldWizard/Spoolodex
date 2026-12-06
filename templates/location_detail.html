@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block title %}{{ short_code }} · Spoolodex{% endblock %}
+{% block nav_locations %}active{% endblock %}
+
+{% block content %}
+<section>
+  <p class="crumb"><a href="/locations">← All locations</a></p>
+
+  <h1>
+    {{ name }}
+    <span class="count"><code>{{ short_code }}</code> · <span class="chip">{{ kind }}</span></span>
+  </h1>
+
+  <dl class="facts">
+    <dt>Parent</dt>
+    <dd>{% if parent.is_empty() %}<span class="muted">—</span>{% else %}{{ parent }}{% endif %}</dd>
+
+    <dt>Spools here</dt>
+    <dd>{{ spools.len() }}</dd>
+  </dl>
+
+  <div class="card">
+    <h2>Tag this location</h2>
+    <p class="muted">
+      Write an NFC tag, or print the QR code and stick it on the bin. Scanning it
+      opens <code>{{ scan_path }}</code>.
+    </p>
+    <div class="tag-row">
+      <div class="qr-box">
+        <img src="/qr/{{ short_code }}" alt="QR code for {{ short_code }}" width="200" height="200" />
+      </div>
+      <div class="tag-actions">
+        <button type="button" id="nfc-write" data-code="{{ short_code }}">Write NFC tag</button>
+        <p id="nfc-status" class="muted small"></p>
+        <p class="muted small">
+          Web NFC is Android Chrome only. Everywhere else, use the QR code or a
+          tag-writer app with this URL:
+        </p>
+        <p><code id="scan-url">{{ scan_path }}</code></p>
+        <button type="button" id="nfc-copy" class="secondary">Copy URL</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Contents</h2>
+    {% if spools.is_empty() %}
+    <p class="muted">Nothing here yet.</p>
+    {% else %}
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Code</th>
+          <th>Spool</th>
+          <th>Material</th>
+          <th>Weight</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for spool in spools %}
+        <tr>
+          <td><a href="/spools/{{ spool.short_code }}"><code>{{ spool.short_code }}</code></a></td>
+          <td>
+            <span class="swatch" style="background: {{ spool.color_hex }}"></span>
+            {{ spool.label }}
+          </td>
+          <td><span class="chip">{{ spool.material }}</span></td>
+          <td class="muted">{{ spool.weight }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/nfc.js"></script>
+{% endblock %}

@@ -4,7 +4,7 @@
 {% block nav_scan %}active{% endblock %}
 
 {% block content %}
-<section class="scan">
+<section class="scan" data-prefill="{{ prefill }}">
   <div id="status" class="status status-idle">
     <div id="status-message">Ready to scan</div>
     <div id="status-detail" class="status-detail"></div>
@@ -28,12 +28,31 @@
   </form>
 
   <div class="scan-actions">
+    <button type="button" id="camera-btn" class="secondary">Scan with camera</button>
     <button type="button" id="reset-btn" class="secondary">Start over</button>
   </div>
+
+  <p id="insecure-note" class="notice" hidden>
+    The camera needs a secure context. Open this page over <strong>https://</strong>
+    (set <code>TLS_CERT</code> and <code>TLS_KEY</code>), or use
+    <code>localhost</code>. Typing and USB scanners still work.
+  </p>
 
   <p class="hint">
     A USB barcode scanner types into the box above and presses Enter. Scan a
     spool first, then the bin or printer it goes in.
   </p>
 </section>
+
+<div id="camera-overlay" class="camera-overlay" hidden>
+  <video id="camera-video" playsinline muted></video>
+  <div class="camera-bar">
+    <span id="camera-hint">Point at a barcode or QR code</span>
+    <button type="button" id="camera-close" class="secondary">Cancel</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/scan.js"></script>
 {% endblock %}

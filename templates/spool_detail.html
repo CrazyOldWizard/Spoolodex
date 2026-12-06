@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+
+{% block title %}{{ short_code }} · Spoolodex{% endblock %}
+{% block nav_spools %}active{% endblock %}
+
+{% block content %}
+<section>
+  <p class="crumb"><a href="/spools">← All spools</a></p>
+
+  <h1>
+    <span class="swatch swatch-lg" style="background: {{ color_hex }}"></span>
+    {{ label }}
+    <span class="count"><code>{{ short_code }}</code></span>
+  </h1>
+
+  <dl class="facts">
+    <dt>Material</dt>
+    <dd><span class="chip">{{ material }}</span></dd>
+
+    <dt>Brand</dt>
+    <dd>{% if brand.is_empty() %}<span class="muted">—</span>{% else %}{{ brand }}{% endif %}</dd>
+
+    <dt>Colour</dt>
+    <dd>{% if color_name.is_empty() %}<span class="muted">—</span>{% else %}{{ color_name }}{% endif %} <code>{{ color_hex }}</code></dd>
+
+    <dt>Weight</dt>
+    <dd>{{ weight }}</dd>
+
+    <dt>Diameter</dt>
+    <dd>{% if diameter.is_empty() %}<span class="muted">—</span>{% else %}{{ diameter }}{% endif %}</dd>
+
+    <dt>Barcode</dt>
+    <dd>{% if barcode.is_empty() %}<span class="muted">—</span>{% else %}<code>{{ barcode }}</code>{% endif %}</dd>
+
+    <dt>Location</dt>
+    <dd>
+      {% if location.is_empty() %}
+      <span class="muted">unassigned</span>
+      {% else %}
+      <a href="{{ location_href }}">{{ location }}</a>
+      {% endif %}
+    </dd>
+
+    <dt>Notes</dt>
+    <dd>{% if notes.is_empty() %}<span class="muted">—</span>{% else %}{{ notes }}{% endif %}</dd>
+
+    <dt>Added</dt>
+    <dd class="muted">{{ created_at }}</dd>
+
+    <dt>Updated</dt>
+    <dd class="muted">{{ updated_at }}</dd>
+  </dl>
+
+  <div class="card">
+    <h2>Tag this spool</h2>
+    <p class="muted">
+      Write an NFC tag, or print the QR code and stick it on the spool. Either one
+      opens <code>{{ scan_path }}</code>.
+    </p>
+    <div class="tag-row">
+      <div class="qr-box">
+        <img src="/qr/{{ short_code }}" alt="QR code for {{ short_code }}" width="200" height="200" />
+      </div>
+      <div class="tag-actions">
+        <button type="button" id="nfc-write" data-code="{{ short_code }}">Write NFC tag</button>
+        <p id="nfc-status" class="muted small"></p>
+        <p class="muted small">
+          Web NFC is Android Chrome only. Everywhere else, use the QR code or a
+          tag-writer app with this URL:
+        </p>
+        <p><code id="scan-url">{{ scan_path }}</code></p>
+        <button type="button" id="nfc-copy" class="secondary">Copy URL</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Movement history</h2>
+    {% if history.is_empty() %}
+    <p class="muted">No movements recorded yet.</p>
+    {% else %}
+    <table class="table">
+      <thead>
+        <tr>
+          <th>When</th>
+          <th>From</th>
+          <th>To</th>
+          <th>Source</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for movement in history %}
+        <tr>
+          <td class="muted">{{ movement.occurred_at }}</td>
+          <td>{{ movement.from }}</td>
+          <td>{{ movement.to }}</td>
+          <td><span class="chip">{{ movement.source }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/nfc.js"></script>
+{% endblock %}

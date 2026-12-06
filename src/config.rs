@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const DEFAULT_PORT: u16 = 8080;
@@ -18,6 +18,10 @@ pub struct Config {
     pub data_dir: PathBuf,
     pub log_filter: String,
     pub busy_timeout_secs: u64,
+    /// PEM certificate chain. Set together with `tls_key` to serve HTTPS.
+    pub tls_cert: Option<PathBuf>,
+    /// PEM private key, paired with `tls_cert`.
+    pub tls_key: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -27,6 +31,8 @@ impl Default for Config {
             data_dir: PathBuf::from("data"),
             log_filter: DEFAULT_LOG_FILTER.to_string(),
             busy_timeout_secs: DEFAULT_BUSY_TIMEOUT_SECS,
+            tls_cert: None,
+            tls_key: None,
         }
     }
 }
@@ -56,8 +62,33 @@ impl Config {
                 config.log_filter = filter;
             }
         }
+        if let Ok(cert) = std::env::var("TLS_CERT") {
+            if !cert.trim().is_empty() {
+                config.tls_cert = Some(PathBuf::from(cert));
+            }
+        }
+        if let Ok(key) = std::env::var("TLS_KEY") {
+            if !key.trim().is_empty() {
+                config.tls_key = Some(PathBuf::from(key));
+            }
+        }
+
+        match (&config.tls_cert, &config.tls_key) {
+            (Some(_), Some(_)) | (None, None) => {}
+            _ => {
+                anyhow::bail!("TLS_CERT and TLS_KEY must be set together");
+            }
+        }
 
         Ok(config)
+    }
+
+    /// Cert and key paths when HTTPS is configured.
+    pub fn tls(&self) -> Option<(&Path, &Path)> {
+        match (&self.tls_cert, &self.tls_key) {
+            (Some(cert), Some(key)) => Some((cert.as_path(), key.as_path())),
+            _ => None,
+        }
     }
 
     pub fn database_path(&self) -> PathBuf {

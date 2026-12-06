@@ -61,7 +61,7 @@
     <tbody>
       {% for node in nodes %}
       <tr>
-        <td><code>{{ node.short_code }}</code></td>
+        <td><a href="/locations/{{ node.short_code }}"><code>{{ node.short_code }}</code></a></td>
         <td><span class="indent">{{ node.indent }}</span>{{ node.name }}</td>
         <td><span class="chip">{{ node.kind }}</span></td>
         <td class="muted">{{ node.spool_count }}</td>

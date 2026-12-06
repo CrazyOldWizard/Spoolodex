@@ -1,6 +1,8 @@
 use anyhow::{Context, Result};
+use axum_server::tls_rustls::RustlsConfig;
 use spoolodex::{config, db, routes};
 use std::net::SocketAddr;
+use std::time::Duration;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -19,19 +21,61 @@ async fn main() -> Result<()> {
         .await
         .context("connecting to database")?;
 
-    let app = routes::router(routes::AppState::new(pool));
+    let app = routes::router(routes::AppState::new(pool).with_tls(config.tls().is_some()));
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
+
+    match config.tls() {
+        Some((cert, key)) => serve_tls(app, addr, cert, key).await,
+        None => {
+            tracing::warn!(
+                "serving plain HTTP — phone camera and NFC need a secure context; \
+                 set TLS_CERT and TLS_KEY to enable HTTPS"
+            );
+            serve_http(app, addr).await
+        }
+    }
+}
+
+async fn serve_http(app: axum::Router, addr: SocketAddr) -> Result<()> {
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("binding {addr}"))?;
 
-    tracing::info!(%addr, version = spoolodex::VERSION, "Spoolodex listening");
+    tracing::info!(%addr, scheme = "http", version = spoolodex::VERSION, "Spoolodex listening");
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
         .context("serving HTTP")?;
+
+    Ok(())
+}
+
+async fn serve_tls(
+    app: axum::Router,
+    addr: SocketAddr,
+    cert: &std::path::Path,
+    key: &std::path::Path,
+) -> Result<()> {
+    let tls = RustlsConfig::from_pem_file(cert, key)
+        .await
+        .with_context(|| format!("loading TLS material from {}", cert.display()))?;
+
+    tracing::info!(%addr, scheme = "https", version = spoolodex::VERSION, "Spoolodex listening");
+
+    let handle = axum_server::Handle::new();
+    let shutdown_handle = handle.clone();
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        shutdown_handle.graceful_shutdown(Some(Duration::from_secs(5)));
+    });
+
+    axum_server::bind_rustls(addr, tls)
+        .handle(handle)
+        .serve(app.into_make_service())
+        .await
+        .context("serving HTTPS")?;
 
     Ok(())
 }

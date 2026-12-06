@@ -1,15 +1,15 @@
 //! Server-rendered HTML pages and the static assets bundled into the binary.
 
 use askama::Template;
-use axum::extract::{Query, State};
-use axum::http::header;
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderMap};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Router};
 use serde::Deserialize;
 use std::collections::HashMap;
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::models::{Location, NewLocation, NewSpool, Spool, LOCATION_KINDS};
 use crate::repo;
 use crate::routes::locations::insert_location;
@@ -22,17 +22,25 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(index))
         .route("/scan", get(scan_page))
+        .route("/scan/{code}", get(scan_page_with_code))
         .route("/spools", get(spools_page))
         .route("/spools/new", post(create_spool_form))
+        .route("/spools/{id_or_code}", get(spool_detail))
         .route("/locations", get(locations_page))
         .route("/locations/new", post(create_location_form))
+        .route("/locations/{id_or_code}", get(location_detail))
+        .route("/qr/{code}", get(qr))
         .route("/static/app.css", get(css))
-        .route("/static/app.js", get(js))
+        .route("/static/scan.js", get(scan_js))
+        .route("/static/nfc.js", get(nfc_js))
+        .route("/static/vendor/zxing-browser.min.js", get(zxing))
 }
 
 #[derive(Template)]
 #[template(path = "scan.html")]
-struct ScanPage;
+struct ScanPage {
+    prefill: String,
+}
 
 #[derive(Template)]
 #[template(path = "spools.html")]
@@ -51,7 +59,39 @@ struct LocationsPage {
     error: String,
 }
 
-/// Flattened so the template never has to deal with `Option`.
+#[derive(Template)]
+#[template(path = "spool_detail.html")]
+struct SpoolDetailPage {
+    short_code: String,
+    label: String,
+    material: String,
+    color_hex: String,
+    brand: String,
+    color_name: String,
+    weight: String,
+    diameter: String,
+    barcode: String,
+    notes: String,
+    location: String,
+    location_href: String,
+    created_at: String,
+    updated_at: String,
+    history: Vec<MovementRow>,
+    scan_path: String,
+}
+
+#[derive(Template)]
+#[template(path = "location_detail.html")]
+struct LocationDetailPage {
+    short_code: String,
+    name: String,
+    kind: String,
+    parent: String,
+    spools: Vec<SpoolCard>,
+    scan_path: String,
+}
+
+/// Flattened so templates never have to deal with `Option`.
 pub struct SpoolCard {
     pub short_code: String,
     pub label: String,
@@ -69,6 +109,13 @@ pub struct LocationNode {
     pub spool_count: i64,
 }
 
+pub struct MovementRow {
+    pub occurred_at: String,
+    pub source: String,
+    pub from: String,
+    pub to: String,
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub struct PageParams {
     #[serde(default)]
@@ -80,7 +127,21 @@ async fn index() -> Redirect {
 }
 
 async fn scan_page() -> AppResult<Html<String>> {
-    Ok(Html(ScanPage.render()?))
+    render_scan(String::new())
+}
+
+/// `/scan/{code}` — the target of an NFC tag or QR label. The page hands the
+/// code to the same state machine a scanner would use.
+async fn scan_page_with_code(Path(code): Path<String>) -> AppResult<Html<String>> {
+    let code = code.trim().to_string();
+    if code.is_empty() || code.len() > 64 {
+        return Err(AppError::bad_request("that scan code is not usable"));
+    }
+    render_scan(code)
+}
+
+fn render_scan(prefill: String) -> AppResult<Html<String>> {
+    Ok(Html(ScanPage { prefill }.render()?))
 }
 
 async fn spools_page(
@@ -101,30 +162,7 @@ async fn spools_page(
 
     let cards = spools
         .iter()
-        .map(|spool| {
-            let location = spool.location_id.and_then(|id| locations.get(&id));
-            SpoolCard {
-                short_code: spool.short_code.clone(),
-                label: label_without_code(spool),
-                material: spool.material.clone(),
-                color_hex: spool
-                    .color_hex
-                    .clone()
-                    .unwrap_or_else(|| "#3a3f4b".to_string()),
-                location: match location {
-                    Some(location) => {
-                        format!("{} ({})", location.name, location.short_code)
-                    }
-                    None => String::new(),
-                },
-                weight: match (spool.weight_remaining_g, spool.weight_total_g) {
-                    (Some(remaining), Some(total)) => format!("{remaining} / {total} g"),
-                    (Some(remaining), None) => format!("{remaining} g"),
-                    (None, Some(total)) => format!("{total} g"),
-                    (None, None) => "—".to_string(),
-                },
-            }
-        })
+        .map(|spool| spool_card(spool, &locations))
         .collect();
 
     let mut sorted_locations: Vec<Location> = locations.into_values().collect();
@@ -141,6 +179,33 @@ async fn spools_page(
     ))
 }
 
+fn spool_card(spool: &Spool, locations: &HashMap<i64, Location>) -> SpoolCard {
+    let location = spool.location_id.and_then(|id| locations.get(&id));
+    SpoolCard {
+        short_code: spool.short_code.clone(),
+        label: label_without_code(spool),
+        material: spool.material.clone(),
+        color_hex: spool
+            .color_hex
+            .clone()
+            .unwrap_or_else(|| "#3a3f4b".to_string()),
+        location: match location {
+            Some(location) => format!("{} ({})", location.name, location.short_code),
+            None => String::new(),
+        },
+        weight: weight_text(spool),
+    }
+}
+
+fn weight_text(spool: &Spool) -> String {
+    match (spool.weight_remaining_g, spool.weight_total_g) {
+        (Some(remaining), Some(total)) => format!("{remaining} / {total} g"),
+        (Some(remaining), None) => format!("{remaining} g"),
+        (None, Some(total)) => format!("{total} g"),
+        (None, None) => "—".to_string(),
+    }
+}
+
 async fn locations_page(
     State(state): State<AppState>,
     Query(params): Query<PageParams>,
@@ -149,13 +214,7 @@ async fn locations_page(
         .fetch_all(&state.pool)
         .await?;
 
-    let counts: HashMap<i64, i64> = sqlx::query_as::<_, (i64, i64)>(
-        "SELECT location_id, count(*) FROM spools WHERE location_id IS NOT NULL GROUP BY location_id",
-    )
-    .fetch_all(&state.pool)
-    .await?
-    .into_iter()
-    .collect();
+    let counts = count_spools_per_location(&state).await?;
 
     Ok(Html(
         LocationsPage {
@@ -165,6 +224,159 @@ async fn locations_page(
         }
         .render()?,
     ))
+}
+
+async fn count_spools_per_location(state: &AppState) -> AppResult<HashMap<i64, i64>> {
+    Ok(sqlx::query_as::<_, (i64, i64)>(
+        "SELECT location_id, count(*) FROM spools WHERE location_id IS NOT NULL GROUP BY location_id",
+    )
+    .fetch_all(&state.pool)
+    .await?
+    .into_iter()
+    .collect())
+}
+
+async fn spool_detail(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> AppResult<Html<String>> {
+    let spool = repo::find_spool(&state.pool, &id_or_code).await?;
+    let locations = repo::location_map(&state.pool).await?;
+    let location = spool.location_id.and_then(|id| locations.get(&id));
+    let movements = repo::spool_history(&state.pool, spool.id, 10).await?;
+
+    let history = movements
+        .iter()
+        .map(|movement| MovementRow {
+            occurred_at: movement.occurred_at.clone(),
+            source: movement.source.clone(),
+            from: describe_location(movement.from_location_id, &locations),
+            to: describe_location(movement.to_location_id, &locations),
+        })
+        .collect();
+
+    Ok(Html(
+        SpoolDetailPage {
+            short_code: spool.short_code.clone(),
+            label: label_without_code(&spool),
+            material: spool.material.clone(),
+            color_hex: spool
+                .color_hex
+                .clone()
+                .unwrap_or_else(|| "#3a3f4b".to_string()),
+            brand: spool.brand.clone().unwrap_or_default(),
+            color_name: spool.color_name.clone().unwrap_or_default(),
+            weight: weight_text(&spool),
+            diameter: spool
+                .diameter_mm
+                .map(|d| format!("{d} mm"))
+                .unwrap_or_default(),
+            barcode: spool.barcode.clone().unwrap_or_default(),
+            notes: spool.notes.clone().unwrap_or_default(),
+            location: match location {
+                Some(location) => format!("{} ({})", location.name, location.short_code),
+                None => String::new(),
+            },
+            location_href: location
+                .map(|l| format!("/locations/{}", l.short_code))
+                .unwrap_or_default(),
+            created_at: spool.created_at.clone(),
+            updated_at: spool.updated_at.clone(),
+            history,
+            scan_path: format!("/scan/{}", spool.short_code),
+        }
+        .render()?,
+    ))
+}
+
+fn describe_location(id: Option<i64>, locations: &HashMap<i64, Location>) -> String {
+    match id.and_then(|id| locations.get(&id)) {
+        Some(location) => format!("{} ({})", location.name, location.short_code),
+        None => "unassigned".to_string(),
+    }
+}
+
+async fn location_detail(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> AppResult<Html<String>> {
+    let location = repo::find_location(&state.pool, &id_or_code).await?;
+    let locations = repo::location_map(&state.pool).await?;
+    let contents = sqlx::query_as::<_, Spool>(
+        "SELECT * FROM spools WHERE location_id = ? ORDER BY short_code",
+    )
+    .bind(location.id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let parent = location
+        .parent_id
+        .and_then(|id| locations.get(&id))
+        .map(|parent| format!("{} ({})", parent.name, parent.short_code))
+        .unwrap_or_default();
+
+    Ok(Html(
+        LocationDetailPage {
+            short_code: location.short_code.clone(),
+            name: location.name.clone(),
+            kind: location.kind.clone(),
+            parent,
+            spools: contents
+                .iter()
+                .map(|spool| spool_card(spool, &locations))
+                .collect(),
+            scan_path: format!("/scan/{}", location.short_code),
+        }
+        .render()?,
+    ))
+}
+
+/// SVG QR encoding the absolute `/scan/{code}` URL, for phones without Web NFC
+/// and for printed bin labels.
+async fn qr(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    let code = code.trim();
+    if code.is_empty() || code.len() > 64 {
+        return Err(AppError::bad_request("that QR payload is not usable"));
+    }
+
+    let url = format!("{}/scan/{}", base_url(&state, &headers), code);
+    let qr = qrcode::QrCode::new(url.as_bytes())
+        .map_err(|error| AppError::bad_request(format!("cannot encode QR: {error}")))?;
+
+    let svg = qr
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(200, 200)
+        .quiet_zone(true)
+        .build();
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ],
+        svg,
+    )
+        .into_response())
+}
+
+/// Absolute origin for links encoded into QR codes and NFC tags.
+fn base_url(state: &AppState, headers: &HeaderMap) -> String {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("localhost");
+
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or(if state.tls_enabled { "https" } else { "http" });
+
+    format!("{scheme}://{host}")
 }
 
 /// Depth-first ordering with an indent string per node, so the template stays
@@ -257,12 +469,10 @@ pub struct LocationForm {
     parent: Option<String>,
 }
 
-fn form_error(target: &str, error: &crate::error::AppError) -> Redirect {
+fn form_error(target: &str, error: &AppError) -> Redirect {
     let message = match error {
-        crate::error::AppError::NotFound(m)
-        | crate::error::AppError::BadRequest(m)
-        | crate::error::AppError::Conflict(m) => m.clone(),
-        crate::error::AppError::Internal(_) => "internal server error".to_string(),
+        AppError::NotFound(m) | AppError::BadRequest(m) | AppError::Conflict(m) => m.clone(),
+        AppError::Internal(_) => "internal server error".to_string(),
     };
     Redirect::to(&format!("{target}?error={}", urlencode(&message)))
 }
@@ -348,9 +558,23 @@ async fn css() -> Response {
     )
 }
 
-async fn js() -> Response {
+async fn scan_js() -> Response {
     asset(
         "text/javascript; charset=utf-8",
-        include_str!("../../static/app.js"),
+        include_str!("../../static/scan.js"),
+    )
+}
+
+async fn nfc_js() -> Response {
+    asset(
+        "text/javascript; charset=utf-8",
+        include_str!("../../static/nfc.js"),
+    )
+}
+
+async fn zxing() -> Response {
+    asset(
+        "text/javascript; charset=utf-8",
+        include_str!("../../static/vendor/zxing-browser.min.js"),
     )
 }

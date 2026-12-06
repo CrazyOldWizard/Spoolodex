@@ -13,3 +13,7 @@ services:
       # Secrets are environment-only; config.toml may hold everything else.
       # OPENAI_API_KEY: ""
       # VISION_PROVIDER: openai
+      # Phone camera and NFC need https:// — point these at PEM files mounted
+      # into the container to enable TLS.
+      # TLS_CERT: /data/cert.pem
+      # TLS_KEY: /data/key.pem

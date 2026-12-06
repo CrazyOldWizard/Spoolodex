@@ -15,6 +15,9 @@ use crate::events::Bus;
 pub struct AppState {
     pub pool: SqlitePool,
     pub bus: Bus,
+    /// True when the server itself terminates TLS; used to build absolute URLs
+    /// for QR codes and NFC tags.
+    pub tls_enabled: bool,
 }
 
 impl AppState {
@@ -22,7 +25,13 @@ impl AppState {
         Self {
             pool,
             bus: Bus::new(),
+            tls_enabled: false,
         }
+    }
+
+    pub fn with_tls(mut self, enabled: bool) -> Self {
+        self.tls_enabled = enabled;
+        self
     }
 }
 

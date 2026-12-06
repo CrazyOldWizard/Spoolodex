@@ -9,18 +9,37 @@ See [PLAN.md](./PLAN.md) for the full design and milestone breakdown.
 
 ## Status
 
-**Milestone 1 — core CRUD + scan.** Spools and locations are fully manageable,
-and the core loop works: scan a spool code, scan a bin code, the spool moves
-and a movement row is recorded. Camera, NFC, vision, and voice are not
-implemented yet.
+**Milestone 2 — camera and NFC.** On top of the core CRUD and scan loop, the
+scan page can read codes with the phone camera, `/scan/{code}` deep links work
+for NFC tags and QR labels, and spool/location pages can write NFC tags. Vision,
+voice, and image caching are not implemented yet.
 
 ### Pages
 
-| Path         | Purpose                                        |
-|--------------|------------------------------------------------|
-| `/scan`      | Scan a spool, then a bin. Auto-focuses the input for USB HID scanners |
-| `/spools`    | Spool list plus an add form                    |
-| `/locations` | Location tree plus an add form                 |
+| Path | Purpose |
+|---|---|
+| `/scan` | Scan a spool, then a bin. Auto-focuses the input for USB HID scanners; "Scan with camera" opens a fullscreen reader |
+| `/scan/{code}` | Deep link for an NFC tag or QR label — auto-submits the code, then drops it from the URL |
+| `/spools` · `/spools/{id_or_code}` | Spool list / detail with movement history, QR code, and NFC write |
+| `/locations` · `/locations/{id_or_code}` | Location tree / detail with contents, QR code, and NFC write |
+| `/qr/{code}` | SVG QR encoding the absolute `/scan/{code}` URL — for printing bin labels |
+
+### Scanning without a keyboard
+
+- **USB HID scanners** type into the focused input and press Enter. No config.
+- **Camera** uses `BarcodeDetector` where available and lazily loads the
+  vendored `@zxing/browser` bundle otherwise, so Safari and Firefox work too.
+  The 395 KB library is only fetched when the camera is first opened.
+- **NFC** writes an NDEF URL record pointing at `/scan/{code}`. Web NFC is
+  Android Chrome only; everywhere else the page shows a QR code and a copyable
+  URL for any tag-writer app.
+
+> **The camera and Web NFC need a secure context.** Browsers refuse to expose
+> `getUserMedia` and `NDEFReader` over plain `http://` on a LAN address, so on a
+> Pi you must serve HTTPS (see `TLS_CERT`/`TLS_KEY` below) or front the app with
+> a TLS-terminating proxy such as Caddy or Tailscale. `localhost` is exempt. Over
+> plain HTTP the scan page says so and disables the camera button rather than
+> failing silently.
 
 ### JSON API
 
@@ -49,13 +68,17 @@ generated per kind (`BIN-0001`, `PRN-0001`, …) unless supplied.
 
 ### Deliberate deviations from PLAN.md
 
-- **No htmx.** Pages are Askama templates plus one small `app.js`. Normal form
-  POSTs with redirects keep the app fully usable without JavaScript, and there
-  is no CDN dependency — important for a LAN-only device.
+- **No htmx.** Pages are Askama templates with small purpose-built scripts.
+  Normal form POSTs with redirects keep the app fully usable without
+  JavaScript, and there is no CDN dependency — important for a LAN-only device.
 - **Static assets are embedded** via `include_str!`, so the single binary stays
   self-contained; nothing needs to ship next to it.
 - **Scan session id travels in the request body**, not a cookie, which keeps
   the API stateless to test and avoids cookie parsing dependencies.
+- **TLS is built in** rather than left to the deployment. Without it the
+  milestone's own definition of done is unreachable on a LAN.
+- **`@zxing/browser` is vendored** (MIT, `static/vendor/ZXING-LICENSE.txt`)
+  instead of loaded from a CDN, so scanning works with no internet access.
 
 ## Requirements
 
@@ -73,7 +96,7 @@ Then open <http://localhost:8080/> — it redirects to `/scan`. The database is
 created at `./data/spoolodex.db` along with `-wal`/`-shm` files.
 
 ```bash
-cargo test          # 22 tests: CRUD, tree validation, and the scan flow
+cargo test          # 33 tests: CRUD, tree validation, scan flow, pages, QR
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 ```
@@ -127,15 +150,37 @@ Precedence: environment variables → `$DATA_DIR/config.toml` → defaults.
 | `DATA_DIR` | `./data` | Database, images, and `config.toml` live here   |
 | `PORT`     | `8080`   | Listen port (binds `0.0.0.0`)                   |
 | `RUST_LOG` | `info`   | `tracing` filter directives                     |
+| `TLS_CERT` | —        | PEM certificate chain; enables HTTPS            |
+| `TLS_KEY`  | —        | PEM private key; must be set with `TLS_CERT`    |
 
 ```toml
 # $DATA_DIR/config.toml
 port = 8080
 log_filter = "info"
 busy_timeout_secs = 5
+# tls_cert = "/etc/spoolodex/cert.pem"
+# tls_key  = "/etc/spoolodex/key.pem"
 ```
 
 Secrets are environment-only by policy and never read from `config.toml`.
+
+### Enabling HTTPS on the Pi
+
+The phone camera and Web NFC require a secure context. A self-signed
+certificate works for a hobby LAN setup — browsers warn once and then remember
+the exception:
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+  -keyout key.pem -out cert.pem -subj "/CN=spoolodex.local" \
+  -addext "subjectAltName=DNS:spoolodex.local,IP:192.168.1.50"
+
+TLS_CERT=/srv/spoolodex/cert.pem TLS_KEY=/srv/spoolodex/key.pem ./spoolodex
+```
+
+Use the LAN IP or hostname you actually browse to in `subjectAltName`, or the
+browser will reject the certificate. If you'd rather terminate TLS elsewhere,
+Caddy or Tailscale Serve work fine and need no `TLS_*` settings here.
 
 ## Database notes
 
@@ -161,7 +206,7 @@ cargo zigbuild --release --target aarch64-unknown-linux-musl
 ```
 
 Result: `target/aarch64-unknown-linux-musl/release/spoolodex`, a statically
-linked binary around **2.6 MB** — well under the 10 MB budget. Copy it to the Pi
+linked binary around **4.8 MB** — well under the 10 MB budget. Copy it to the Pi
 and run it with `DATA_DIR=/srv/spoolodex`.
 
 For armv7 (Pi 2), substitute `armv7-unknown-linux-musleabihf`.
@@ -187,7 +232,7 @@ src/
     scan.rs    the scan state machine
     pages.rs   HTML pages, form handlers, embedded assets
 templates/     Askama templates (compiled in)
-static/        app.css, app.js (embedded in the binary)
+static/        app.css, scan.js, nfc.js, vendor/ (embedded in the binary)
 migrations/    numbered sqlx migrations
 tests/         integration tests
 ```

@@ -70,7 +70,7 @@
     <tbody>
       {% for spool in spools %}
       <tr>
-        <td><code>{{ spool.short_code }}</code></td>
+        <td><a href="/spools/{{ spool.short_code }}"><code>{{ spool.short_code }}</code></a></td>
         <td>
           <span class="swatch" style="background: {{ spool.color_hex }}"></span>
           {{ spool.label }}

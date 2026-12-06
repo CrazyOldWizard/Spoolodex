@@ -93,6 +93,35 @@ impl TestApp {
         self.call(Method::GET, uri, None).await
     }
 
+    /// GET returning the raw body text and headers, for HTML and SVG routes.
+    pub async fn get_raw(&self, uri: &str) -> (StatusCode, String, axum::http::HeaderMap) {
+        let response = self
+            .router()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .body(Body::empty())
+                    .expect("build request"),
+            )
+            .await
+            .expect("send request");
+
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("read body")
+            .to_bytes();
+
+        (
+            status,
+            String::from_utf8_lossy(&bytes).into_owned(),
+            headers,
+        )
+    }
+
     pub async fn post(&self, uri: &str, body: Value) -> (StatusCode, Value) {
         self.call(Method::POST, uri, Some(body)).await
     }

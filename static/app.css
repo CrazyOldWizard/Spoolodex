@@ -289,3 +289,122 @@ code {
   padding: 0.6rem 0.8rem;
   border-radius: 8px;
 }
+
+.notice {
+  border: 1px solid var(--warn);
+  background: #2a2213;
+  color: #f0d9a8;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+/* Detail pages */
+.crumb {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+}
+
+.crumb a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.crumb a:hover {
+  color: var(--text);
+}
+
+.swatch-lg {
+  width: 1.3rem;
+  height: 1.3rem;
+  vertical-align: -0.2rem;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1.25rem;
+  margin: 1.25rem 0;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.card h2 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  align-items: flex-start;
+  margin-top: 1rem;
+}
+
+.qr-box {
+  background: #fff;
+  padding: 0.6rem;
+  border-radius: 10px;
+  line-height: 0;
+}
+
+.qr-box img {
+  display: block;
+  width: 200px;
+  height: 200px;
+}
+
+.tag-actions {
+  flex: 1;
+  min-width: 240px;
+}
+
+.tag-actions p {
+  margin: 0.5rem 0;
+}
+
+/* Camera overlay */
+.camera-overlay {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  z-index: 50;
+}
+
+.camera-overlay[hidden] {
+  display: none;
+}
+
+.camera-overlay video {
+  flex: 1;
+  width: 100%;
+  object-fit: cover;
+  min-height: 0;
+}
+
+.camera-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1rem;
+  background: #000;
+  color: var(--muted);
+}
+
