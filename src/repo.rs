@@ -1,0 +1,183 @@
+//! Shared queries used by both the JSON API and the HTML views.
+
+use crate::error::{AppError, AppResult};
+use crate::models::{Location, Movement, Spool};
+use sqlx::{SqliteConnection, SqlitePool};
+use std::collections::HashMap;
+
+pub const SPOOL_PREFIX: &str = "SP";
+pub const SCAN_TTL_MINUTES: i64 = 5;
+
+pub fn location_prefix(kind: &str) -> &'static str {
+    match kind {
+        "room" => "ROOM",
+        "shelf" => "SHF",
+        "bin" => "BIN",
+        "printer" => "PRN",
+        _ => "LOC",
+    }
+}
+
+/// Resolve by numeric id or by case-insensitive short code.
+fn parse_id(raw: &str) -> Option<i64> {
+    if raw.chars().all(|c| c.is_ascii_digit()) && !raw.is_empty() {
+        raw.parse().ok()
+    } else {
+        None
+    }
+}
+
+pub async fn find_spool(pool: &SqlitePool, id_or_code: &str) -> AppResult<Spool> {
+    let key = id_or_code.trim();
+    let spool = match parse_id(key) {
+        Some(id) => {
+            sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE id = ?")
+                .bind(id)
+                .fetch_optional(pool)
+                .await?
+        }
+        None => {
+            sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE short_code = ? COLLATE NOCASE")
+                .bind(key)
+                .fetch_optional(pool)
+                .await?
+        }
+    };
+
+    spool.ok_or_else(|| AppError::not_found(format!("no spool matches '{key}'")))
+}
+
+/// Spool by short code, falling back to the manufacturer barcode.
+pub async fn find_spool_for_scan(pool: &SqlitePool, code: &str) -> AppResult<Option<Spool>> {
+    let key = code.trim();
+    if key.is_empty() {
+        return Ok(None);
+    }
+
+    let by_code =
+        sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE short_code = ? COLLATE NOCASE")
+            .bind(key)
+            .fetch_optional(pool)
+            .await?;
+    if by_code.is_some() {
+        return Ok(by_code);
+    }
+
+    Ok(
+        sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE barcode = ?")
+            .bind(key)
+            .fetch_optional(pool)
+            .await?,
+    )
+}
+
+pub async fn find_location(pool: &SqlitePool, id_or_code: &str) -> AppResult<Location> {
+    let key = id_or_code.trim();
+    let location = match parse_id(key) {
+        Some(id) => {
+            sqlx::query_as::<_, Location>("SELECT * FROM locations WHERE id = ?")
+                .bind(id)
+                .fetch_optional(pool)
+                .await?
+        }
+        None => {
+            sqlx::query_as::<_, Location>(
+                "SELECT * FROM locations WHERE short_code = ? COLLATE NOCASE",
+            )
+            .bind(key)
+            .fetch_optional(pool)
+            .await?
+        }
+    };
+
+    location.ok_or_else(|| AppError::not_found(format!("no location matches '{key}'")))
+}
+
+pub async fn find_location_opt(pool: &SqlitePool, id_or_code: &str) -> AppResult<Option<Location>> {
+    match find_location(pool, id_or_code).await {
+        Ok(location) => Ok(Some(location)),
+        Err(AppError::NotFound(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// All locations keyed by id, for cheap label lookups.
+pub async fn location_map(pool: &SqlitePool) -> AppResult<HashMap<i64, Location>> {
+    let rows = sqlx::query_as::<_, Location>("SELECT * FROM locations ORDER BY short_code")
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().map(|l| (l.id, l)).collect())
+}
+
+pub async fn next_spool_code(conn: &mut SqliteConnection) -> Result<String, sqlx::Error> {
+    let pattern = format!("{SPOOL_PREFIX}-%");
+    let max: Option<i64> = sqlx::query_scalar(
+        "SELECT MAX(CAST(substr(short_code, ?) AS INTEGER)) FROM spools WHERE short_code LIKE ?",
+    )
+    .bind((SPOOL_PREFIX.len() + 2) as i64)
+    .bind(pattern)
+    .fetch_one(&mut *conn)
+    .await?;
+
+    Ok(format!("{SPOOL_PREFIX}-{:04}", max.unwrap_or(0) + 1))
+}
+
+pub async fn next_location_code(
+    conn: &mut SqliteConnection,
+    kind: &str,
+) -> Result<String, sqlx::Error> {
+    let prefix = location_prefix(kind);
+    let pattern = format!("{prefix}-%");
+    let max: Option<i64> = sqlx::query_scalar(
+        "SELECT MAX(CAST(substr(short_code, ?) AS INTEGER)) FROM locations WHERE short_code LIKE ?",
+    )
+    .bind((prefix.len() + 2) as i64)
+    .bind(pattern)
+    .fetch_one(&mut *conn)
+    .await?;
+
+    Ok(format!("{prefix}-{:04}", max.unwrap_or(0) + 1))
+}
+
+pub async fn record_move(
+    conn: &mut SqliteConnection,
+    spool_id: i64,
+    from_location_id: Option<i64>,
+    to_location_id: Option<i64>,
+    source: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO movements (spool_id, from_location_id, to_location_id, source)
+         VALUES (?, ?, ?, ?)",
+    )
+    .bind(spool_id)
+    .bind(from_location_id)
+    .bind(to_location_id)
+    .bind(source)
+    .execute(&mut *conn)
+    .await?;
+
+    Ok(())
+}
+
+pub async fn spool_history(
+    pool: &SqlitePool,
+    spool_id: i64,
+    limit: i64,
+) -> AppResult<Vec<Movement>> {
+    Ok(sqlx::query_as::<_, Movement>(
+        "SELECT * FROM movements WHERE spool_id = ? ORDER BY id DESC LIMIT ?",
+    )
+    .bind(spool_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Drop sessions whose TTL has elapsed. Called before opening a new one.
+pub async fn purge_expired_scan_sessions(pool: &SqlitePool) -> AppResult<()> {
+    sqlx::query("DELETE FROM scan_sessions WHERE expires_at <= datetime('now')")
+        .execute(pool)
+        .await?;
+    Ok(())
+}

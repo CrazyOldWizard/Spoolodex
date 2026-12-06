@@ -9,15 +9,53 @@ See [PLAN.md](./PLAN.md) for the full design and milestone breakdown.
 
 ## Status
 
-**Milestone 0 — toolchain smoke test.** The server boots, applies migrations,
-and serves liveness/version endpoints. No scanning, CRUD, camera, vision, or
-voice yet.
+**Milestone 1 — core CRUD + scan.** Spools and locations are fully manageable,
+and the core loop works: scan a spool code, scan a bin code, the spool moves
+and a movement row is recorded. Camera, NFC, vision, and voice are not
+implemented yet.
 
-| Endpoint       | Purpose                                       |
-|----------------|-----------------------------------------------|
-| `GET /`        | Placeholder page                              |
-| `GET /healthz` | Liveness; queries SQLite (503 on failure)      |
-| `GET /version` | Package name and version                       |
+### Pages
+
+| Path         | Purpose                                        |
+|--------------|------------------------------------------------|
+| `/scan`      | Scan a spool, then a bin. Auto-focuses the input for USB HID scanners |
+| `/spools`    | Spool list plus an add form                    |
+| `/locations` | Location tree plus an add form                 |
+
+### JSON API
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /healthz` · `GET /version` | Liveness and build info |
+| `GET /api/spools?q=&material=&location=` | List and filter |
+| `POST /api/spools` | Create; `short_code` is generated as `SP-0001` when omitted |
+| `GET /api/spools/{id_or_code}` | Fetch one (code is case-insensitive) |
+| `PATCH /api/spools/{id_or_code}` | Update; omitted fields are left alone |
+| `DELETE /api/spools/{id_or_code}` | Delete |
+| `POST /api/spools/{id_or_code}/move` | `{"to_location": "BIN-0001"}` |
+| `GET /api/spools/{id_or_code}/history` | Last 10 movements |
+| `GET /api/locations` · `POST /api/locations` | List / create |
+| `GET` · `PATCH` · `DELETE /api/locations/{id_or_code}` | Fetch / update / delete (spools are unassigned, not deleted) |
+| `POST /api/scan` | `{"code": "...", "session_id": "..."}` — the core state machine |
+| `GET /api/scan/state?session_id=...` | Restore an in-flight scan after a refresh |
+| `POST /api/scan/reset` | Drop an open session |
+
+`/api/scan` returns `action` as one of `awaiting_bin`, `awaiting_spool`,
+`moved`, `unknown`, or `idle`. Sessions live in SQLite with a 5-minute TTL, so
+they survive a restart; a scan of another spool replaces the held one.
+
+Location kinds are `room`, `shelf`, `bin`, `printer`, and `other`. Codes are
+generated per kind (`BIN-0001`, `PRN-0001`, …) unless supplied.
+
+### Deliberate deviations from PLAN.md
+
+- **No htmx.** Pages are Askama templates plus one small `app.js`. Normal form
+  POSTs with redirects keep the app fully usable without JavaScript, and there
+  is no CDN dependency — important for a LAN-only device.
+- **Static assets are embedded** via `include_str!`, so the single binary stays
+  self-contained; nothing needs to ship next to it.
+- **Scan session id travels in the request body**, not a cookie, which keeps
+  the API stateless to test and avoids cookie parsing dependencies.
 
 ## Requirements
 
@@ -31,11 +69,11 @@ voice yet.
 cargo run
 ```
 
-Then open <http://localhost:8080/healthz>. The database is created at
-`./data/spoolodex.db` along with `-wal`/`-shm` files.
+Then open <http://localhost:8080/> — it redirects to `/scan`. The database is
+created at `./data/spoolodex.db` along with `-wal`/`-shm` files.
 
 ```bash
-cargo test          # includes an end-to-end migration + /healthz test
+cargo test          # 22 tests: CRUD, tree validation, and the scan flow
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 ```
@@ -138,13 +176,23 @@ src/
   main.rs      bootstrap: config, tracing, pool, serve
   config.rs    env + config.toml loading
   db.rs        SQLite pool, pragmas, migrations
+  error.rs     AppError → JSON error responses
   events.rs    in-process event bus (phase-2 plugin seam)
-  routes/      HTTP handlers
+  models.rs    serde/sqlx types
+  repo.rs      shared queries and code generation
+  routes/
+    mod.rs     router assembly, AppState, health
+    spools.rs  spools CRUD + move + history
+    locations.rs locations CRUD + tree validation
+    scan.rs    the scan state machine
+    pages.rs   HTML pages, form handlers, embedded assets
+templates/     Askama templates (compiled in)
+static/        app.css, app.js (embedded in the binary)
 migrations/    numbered sqlx migrations
 tests/         integration tests
 ```
 
-Later milestones add `templates/`, `static/`, `recognizers/`, and `voice/`.
+Later milestones add `recognizers/` and `voice/`.
 
 ## License
 

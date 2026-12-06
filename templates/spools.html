@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+
+{% block title %}Spools · Spoolodex{% endblock %}
+{% block nav_spools %}active{% endblock %}
+
+{% block content %}
+<section>
+  <h1>Spools <span class="count">{{ spools.len() }}</span></h1>
+
+  {% if error.is_empty() %}
+  {% else %}
+  <p class="error">{{ error }}</p>
+  {% endif %}
+
+  <details class="card" {% if spools.is_empty() %}open{% endif %}>
+    <summary>Add a spool</summary>
+    <form method="post" action="/spools/new" class="grid-form">
+      <label>
+        Material
+        <input name="material" list="materials" required placeholder="PLA" />
+      </label>
+      <label>
+        Brand
+        <input name="brand" placeholder="Prusament" />
+      </label>
+      <label>
+        Colour name
+        <input name="color_name" placeholder="Galaxy Black" />
+      </label>
+      <label>
+        Colour
+        <input name="color_hex" type="color" value="#888888" />
+      </label>
+      <label>
+        Spool weight (g)
+        <input name="weight_total_g" type="number" min="0" step="1" placeholder="1000" />
+      </label>
+      <label>
+        Location
+        <select name="location">
+          <option value="">— unassigned —</option>
+          {% for location in locations %}
+          <option value="{{ location.short_code }}">{{ location.short_code }} — {{ location.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="wide">
+        Notes
+        <input name="notes" placeholder="Dried 8h @ 55C" />
+      </label>
+      <div class="wide">
+        <button type="submit">Add spool</button>
+      </div>
+    </form>
+  </details>
+
+  {% if spools.is_empty() %}
+  <p class="muted">No spools yet. Add one above, or scan a spool code.</p>
+  {% else %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Code</th>
+        <th>Spool</th>
+        <th>Material</th>
+        <th>Location</th>
+        <th>Weight</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for spool in spools %}
+      <tr>
+        <td><code>{{ spool.short_code }}</code></td>
+        <td>
+          <span class="swatch" style="background: {{ spool.color_hex }}"></span>
+          {{ spool.label }}
+        </td>
+        <td><span class="chip">{{ spool.material }}</span></td>
+        <td>
+          {% if spool.location.is_empty() %}
+          <span class="muted">unassigned</span>
+          {% else %}
+          {{ spool.location }}
+          {% endif %}
+        </td>
+        <td class="muted">{{ spool.weight }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+<datalist id="materials">
+  {% for material in materials %}
+  <option value="{{ material }}"></option>
+  {% endfor %}
+</datalist>
+{% endblock %}

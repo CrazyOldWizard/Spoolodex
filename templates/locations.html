@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Locations · Spoolodex{% endblock %}
+{% block nav_locations %}active{% endblock %}
+
+{% block content %}
+<section>
+  <h1>Locations <span class="count">{{ nodes.len() }}</span></h1>
+
+  {% if error.is_empty() %}
+  {% else %}
+  <p class="error">{{ error }}</p>
+  {% endif %}
+
+  <details class="card" {% if nodes.is_empty() %}open{% endif %}>
+    <summary>Add a location</summary>
+    <form method="post" action="/locations/new" class="grid-form">
+      <label>
+        Name
+        <input name="name" required placeholder="Shelf 2" />
+      </label>
+      <label>
+        Kind
+        <select name="kind">
+          {% for kind in kinds %}
+          <option value="{{ kind }}">{{ kind }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        Code (optional)
+        <input name="short_code" placeholder="auto: BIN-0001" />
+      </label>
+      <label>
+        Parent (optional)
+        <select name="parent">
+          <option value="">— none —</option>
+          {% for node in nodes %}
+          <option value="{{ node.short_code }}">{{ node.indent }}{{ node.short_code }} — {{ node.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <div class="wide">
+        <button type="submit">Add location</button>
+      </div>
+    </form>
+  </details>
+
+  {% if nodes.is_empty() %}
+  <p class="muted">No locations yet. Bins, shelves, printers, and rooms all live here.</p>
+  {% else %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Code</th>
+        <th>Name</th>
+        <th>Kind</th>
+        <th>Spools</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for node in nodes %}
+      <tr>
+        <td><code>{{ node.short_code }}</code></td>
+        <td><span class="indent">{{ node.indent }}</span>{{ node.name }}</td>
+        <td><span class="chip">{{ node.kind }}</span></td>
+        <td class="muted">{{ node.spool_count }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endblock %}

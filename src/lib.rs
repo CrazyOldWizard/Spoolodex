@@ -4,7 +4,10 @@
 
 pub mod config;
 pub mod db;
+pub mod error;
 pub mod events;
+pub mod models;
+pub mod repo;
 pub mod routes;
 
 /// Package version reported by `/version`.

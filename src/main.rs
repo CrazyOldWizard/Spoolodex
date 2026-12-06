@@ -19,7 +19,7 @@ async fn main() -> Result<()> {
         .await
         .context("connecting to database")?;
 
-    let app = routes::router(routes::AppState { pool });
+    let app = routes::router(routes::AppState::new(pool));
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let listener = TcpListener::bind(addr)

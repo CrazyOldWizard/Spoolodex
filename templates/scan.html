@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}Scan · Spoolodex{% endblock %}
+{% block nav_scan %}active{% endblock %}
+
+{% block content %}
+<section class="scan">
+  <div id="status" class="status status-idle">
+    <div id="status-message">Ready to scan</div>
+    <div id="status-detail" class="status-detail"></div>
+  </div>
+
+  <form id="scan-form" class="scan-form" autocomplete="off">
+    <label for="scan-input" class="sr-only">Scan code</label>
+    <input
+      id="scan-input"
+      name="code"
+      type="text"
+      inputmode="text"
+      autocomplete="off"
+      autocorrect="off"
+      autocapitalize="characters"
+      spellcheck="false"
+      placeholder="Scan or type a spool code…"
+      autofocus
+    />
+    <button type="submit">Scan</button>
+  </form>
+
+  <div class="scan-actions">
+    <button type="button" id="reset-btn" class="secondary">Start over</button>
+  </div>
+
+  <p class="hint">
+    A USB barcode scanner types into the box above and presses Enter. Scan a
+    spool first, then the bin or printer it goes in.
+  </p>
+</section>
+{% endblock %}

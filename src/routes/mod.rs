@@ -1,17 +1,35 @@
-use axum::{extract::State, http::StatusCode, response::Html, routing::get, Json, Router};
+use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
 use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 
+pub mod locations;
+pub mod pages;
+pub mod scan;
+pub mod spools;
+
+use crate::events::Bus;
+
 #[derive(Clone)]
 pub struct AppState {
     pub pool: SqlitePool,
+    pub bus: Bus,
+}
+
+impl AppState {
+    pub fn new(pool: SqlitePool) -> Self {
+        Self {
+            pool,
+            bus: Bus::new(),
+        }
+    }
 }
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/", get(index))
+        .merge(pages::router())
+        .nest("/api", api_router())
         .route("/healthz", get(healthz))
         .route("/version", get(version))
         .layer(CompressionLayer::new())
@@ -19,8 +37,11 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn index() -> Html<&'static str> {
-    Html("<!doctype html><title>Spoolodex</title><h1>Spoolodex</h1><p>Milestone 0: toolchain smoke test.</p>")
+fn api_router() -> Router<AppState> {
+    Router::new()
+        .merge(spools::router())
+        .merge(locations::router())
+        .merge(scan::router())
 }
 
 async fn version() -> Json<Value> {

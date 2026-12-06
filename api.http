@@ -6,5 +6,62 @@ GET {{base}}/healthz
 ### Build info
 GET {{base}}/version
 
-### Placeholder index page
-GET {{base}}/
+### Create a bin
+POST {{base}}/api/locations
+Content-Type: application/json
+
+{ "name": "Shelf 2 / Bin A1", "kind": "bin" }
+
+### Create a spool (code is generated as SP-0001)
+POST {{base}}/api/spools
+Content-Type: application/json
+
+{
+  "material": "PLA",
+  "brand": "Prusament",
+  "color_name": "Galaxy Black",
+  "color_hex": "#222",
+  "weight_total_g": 1000
+}
+
+### List spools
+GET {{base}}/api/spools
+
+### Fetch by code (case-insensitive)
+GET {{base}}/api/spools/SP-0001
+
+### Partial update
+PATCH {{base}}/api/spools/SP-0001
+Content-Type: application/json
+
+{ "notes": "Dried 8h @ 55C" }
+
+### Move a spool explicitly
+POST {{base}}/api/spools/SP-0001/move
+Content-Type: application/json
+
+{ "to_location": "BIN-0001" }
+
+### Movement history
+GET {{base}}/api/spools/SP-0001/history
+
+### Scan a spool — returns action "awaiting_bin" plus a session_id
+POST {{base}}/api/scan
+Content-Type: application/json
+
+{ "code": "SP-0001" }
+
+### Scan a bin with that session_id — returns action "moved"
+POST {{base}}/api/scan
+Content-Type: application/json
+
+{ "code": "BIN-0001", "session_id": "paste-session-id-here" }
+
+### Restore an in-flight scan (page refresh)
+GET {{base}}/api/scan/state?session_id=paste-session-id-here
+
+### Start over
+POST {{base}}/api/scan/reset
+Content-Type: application/json
+
+{ "session_id": "paste-session-id-here" }

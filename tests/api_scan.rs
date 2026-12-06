@@ -1,0 +1,183 @@
+mod common;
+
+use axum::http::StatusCode;
+use common::TestApp;
+
+#[tokio::test]
+async fn scan_spool_then_bin_moves_it() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Galaxy Black").await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    // Scan the spool: it is now held, awaiting a bin.
+    let (status, body) = app
+        .post("/api/scan", serde_json::json!({ "code": spool }))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "awaiting_bin");
+    let session = body["session_id"].as_str().expect("session id").to_string();
+    assert_eq!(body["spool"]["short_code"], spool);
+
+    // Scan the bin: the spool moves.
+    let (status, body) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": bin, "session_id": session }),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "moved");
+    assert_eq!(body["to"]["short_code"], bin);
+    assert!(body["session_id"].is_null(), "session closes after a move");
+
+    // The database agrees.
+    let (status, body) = app.get(&format!("/api/spools/{spool}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["location_code"], bin);
+
+    // And the session is gone.
+    let (_, state) = app
+        .get(&format!("/api/scan/state?session_id={session}"))
+        .await;
+    assert_eq!(state["action"], "idle");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn scanning_a_bin_first_waits_for_a_spool() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin B2", "bin").await;
+
+    let (status, body) = app
+        .post("/api/scan", serde_json::json!({ "code": bin }))
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "awaiting_spool");
+    assert_eq!(body["to"]["short_code"], bin);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn unknown_code_reports_unknown() {
+    let app = TestApp::new().await;
+
+    let (status, body) = app
+        .post("/api/scan", serde_json::json!({ "code": "NOPE-123" }))
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "unknown");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn scan_matches_manufacturer_barcode() {
+    let app = TestApp::new().await;
+    let (_, created) = app
+        .post(
+            "/api/spools",
+            serde_json::json!({ "material": "PETG", "barcode": "7891234567890" }),
+        )
+        .await;
+    let code = created["short_code"].as_str().unwrap().to_string();
+
+    let (_, body) = app
+        .post("/api/scan", serde_json::json!({ "code": "7891234567890" }))
+        .await;
+
+    assert_eq!(body["action"], "awaiting_bin");
+    assert_eq!(body["spool"]["short_code"], code);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn open_session_survives_a_page_refresh() {
+    let app = TestApp::new().await;
+    let spool = app.spool("ASA", "Grey").await;
+
+    let (_, body) = app
+        .post("/api/scan", serde_json::json!({ "code": spool }))
+        .await;
+    let session = body["session_id"].as_str().unwrap().to_string();
+
+    let (status, state) = app
+        .get(&format!("/api/scan/state?session_id={session}"))
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(state["action"], "awaiting_bin");
+    assert_eq!(state["spool"]["short_code"], spool);
+    assert_eq!(state["session_id"], session);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn reset_clears_the_session() {
+    let app = TestApp::new().await;
+    let spool = app.spool("TPU", "White").await;
+    let bin = app.location("Bin C3", "bin").await;
+
+    let (_, body) = app
+        .post("/api/scan", serde_json::json!({ "code": spool }))
+        .await;
+    let session = body["session_id"].as_str().unwrap().to_string();
+
+    let (status, _) = app
+        .post(
+            "/api/scan/reset",
+            serde_json::json!({ "session_id": session }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // A stale session must not move anything.
+    let (_, body) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": bin, "session_id": session }),
+        )
+        .await;
+    assert_eq!(body["action"], "awaiting_spool");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn rescanning_another_spool_replaces_the_held_one() {
+    let app = TestApp::new().await;
+    let first = app.spool("PLA", "Red").await;
+    let second = app.spool("PLA", "Blue").await;
+    let bin = app.location("Bin D4", "bin").await;
+
+    let (_, body) = app
+        .post("/api/scan", serde_json::json!({ "code": first }))
+        .await;
+    let first_session = body["session_id"].as_str().unwrap().to_string();
+    let (_, body) = app
+        .post("/api/scan", serde_json::json!({ "code": second }))
+        .await;
+    let second_session = body["session_id"].as_str().unwrap().to_string();
+    assert_ne!(first_session, second_session);
+
+    let (_, body) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": bin, "session_id": second_session }),
+        )
+        .await;
+    assert_eq!(body["action"], "moved");
+    assert_eq!(body["spool"]["short_code"], second);
+
+    // The first spool stayed where it was.
+    let (_, first_spool) = app.get(&format!("/api/spools/{first}")).await;
+    assert!(first_spool["location_code"].is_null());
+
+    app.cleanup().await;
+}

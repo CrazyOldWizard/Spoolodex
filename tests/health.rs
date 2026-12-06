@@ -17,7 +17,7 @@ async fn healthz_reports_ok_and_migrations_ran() {
         .await
         .expect("connect to database");
 
-    let app = spoolodex::routes::router(spoolodex::routes::AppState { pool: pool.clone() });
+    let app = spoolodex::routes::router(spoolodex::routes::AppState::new(pool.clone()));
 
     let response = app
         .oneshot(
