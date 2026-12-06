@@ -16,12 +16,25 @@ async fn main() -> Result<()> {
 
     std::fs::create_dir_all(&config.data_dir)
         .with_context(|| format!("creating data directory {}", config.data_dir.display()))?;
+    std::fs::create_dir_all(config.images_dir())
+        .with_context(|| format!("creating image directory {}", config.images_dir().display()))?;
 
     let pool = db::connect(&config.database_path(), config.busy_timeout())
         .await
         .context("connecting to database")?;
 
-    let app = routes::router(routes::AppState::new(pool).with_tls(config.tls().is_some()));
+    tracing::info!(
+        barcode_lookup = config.barcode_lookup,
+        vision = %if config.vision_enabled() { config.vision_provider.as_str() } else { "none" },
+        "enrichment configuration"
+    );
+
+    let tls_enabled = config.tls().is_some();
+    let app = routes::router(
+        routes::AppState::new(pool)
+            .with_tls(tls_enabled)
+            .with_config(std::sync::Arc::new(config.clone())),
+    );
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
 

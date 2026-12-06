@@ -6,6 +6,9 @@ use std::time::Duration;
 pub const DEFAULT_PORT: u16 = 8080;
 pub const DEFAULT_LOG_FILTER: &str = "info";
 pub const DEFAULT_BUSY_TIMEOUT_SECS: u64 = 5;
+pub const DEFAULT_IMAGE_MAX_PX: u32 = 800;
+pub const DEFAULT_CACHE_DAYS: u64 = 30;
+pub const DEFAULT_VISION_MODEL: &str = "gpt-4o-mini";
 
 /// Runtime configuration.
 ///
@@ -22,6 +25,18 @@ pub struct Config {
     pub tls_cert: Option<PathBuf>,
     /// PEM private key, paired with `tls_cert`.
     pub tls_key: Option<PathBuf>,
+    /// Longest edge, in pixels, that an uploaded photo is scaled down to.
+    pub image_max_px: u32,
+    /// How long a barcode lookup result is reused before being refreshed.
+    pub lookup_cache_days: u64,
+    /// Enable the UPCitemdb / Open Food Facts barcode lookup pipeline.
+    pub barcode_lookup: bool,
+    /// Vision provider: `none` or `openai`. Without a key this is forced off.
+    pub vision_provider: String,
+    pub vision_model: String,
+    /// Secret, environment-only — `serde(skip)` makes that structural.
+    #[serde(skip)]
+    pub openai_api_key: Option<String>,
 }
 
 impl Default for Config {
@@ -33,6 +48,12 @@ impl Default for Config {
             busy_timeout_secs: DEFAULT_BUSY_TIMEOUT_SECS,
             tls_cert: None,
             tls_key: None,
+            image_max_px: DEFAULT_IMAGE_MAX_PX,
+            lookup_cache_days: DEFAULT_CACHE_DAYS,
+            barcode_lookup: true,
+            vision_provider: "none".to_string(),
+            vision_model: DEFAULT_VISION_MODEL.to_string(),
+            openai_api_key: None,
         }
     }
 }
@@ -80,6 +101,33 @@ impl Config {
             }
         }
 
+        if let Ok(value) = std::env::var("BARCODE_LOOKUP") {
+            config.barcode_lookup = parse_bool(&value);
+        }
+        if let Ok(provider) = std::env::var("VISION_PROVIDER") {
+            let provider = provider.trim().to_ascii_lowercase();
+            if !provider.is_empty() {
+                config.vision_provider = provider;
+            }
+        }
+        if let Ok(model) = std::env::var("VISION_MODEL") {
+            if !model.trim().is_empty() {
+                config.vision_model = model.trim().to_string();
+            }
+        }
+        if let Ok(key) = std::env::var("OPENAI_API_KEY") {
+            if !key.trim().is_empty() {
+                config.openai_api_key = Some(key);
+            }
+        }
+
+        if config.vision_provider != "none" && config.openai_api_key.is_none() {
+            anyhow::bail!(
+                "VISION_PROVIDER={} needs OPENAI_API_KEY; set the key or use VISION_PROVIDER=none",
+                config.vision_provider
+            );
+        }
+
         Ok(config)
     }
 
@@ -91,6 +139,15 @@ impl Config {
         }
     }
 
+    /// True when photo recognition is configured and usable.
+    pub fn vision_enabled(&self) -> bool {
+        self.vision_provider != "none" && self.openai_api_key.is_some()
+    }
+
+    pub fn images_dir(&self) -> PathBuf {
+        self.data_dir.join("images")
+    }
+
     pub fn database_path(&self) -> PathBuf {
         self.data_dir.join("spoolodex.db")
     }
@@ -98,4 +155,16 @@ impl Config {
     pub fn busy_timeout(&self) -> Duration {
         Duration::from_secs(self.busy_timeout_secs)
     }
+
+    /// Cache lifetime as a SQLite modifier, e.g. `-30 days`.
+    pub fn cache_window(&self) -> String {
+        format!("-{} days", self.lookup_cache_days)
+    }
+}
+
+fn parse_bool(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "1" | "true" | "yes" | "on"
+    )
 }

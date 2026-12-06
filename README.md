@@ -9,10 +9,10 @@ See [PLAN.md](./PLAN.md) for the full design and milestone breakdown.
 
 ## Status
 
-**Milestone 2 — camera and NFC.** On top of the core CRUD and scan loop, the
-scan page can read codes with the phone camera, `/scan/{code}` deep links work
-for NFC tags and QR labels, and spool/location pages can write NFC tags. Vision,
-voice, and image caching are not implemented yet.
+**Milestone 3 — add-spool automation.** A new spool can be created from a
+retail barcode, from a photo of the label, or by hand. Photos are downscaled and
+cached locally. Vision needs an API key; barcode lookup needs none. Voice and
+full-text search are still to come.
 
 ### Pages
 
@@ -20,9 +20,34 @@ voice, and image caching are not implemented yet.
 |---|---|
 | `/scan` | Scan a spool, then a bin. Auto-focuses the input for USB HID scanners; "Scan with camera" opens a fullscreen reader |
 | `/scan/{code}` | Deep link for an NFC tag or QR label — auto-submits the code, then drops it from the URL |
-| `/spools` · `/spools/{id_or_code}` | Spool list / detail with movement history, QR code, and NFC write |
+| `/spools` · `/spools/{id_or_code}` | Spool list / detail. The add form has Manual, Barcode, and Photo tabs |
 | `/locations` · `/locations/{id_or_code}` | Location tree / detail with contents, QR code, and NFC write |
 | `/qr/{code}` | SVG QR encoding the absolute `/scan/{code}` URL — for printing bin labels |
+| `/images/{id}.jpg` | Stored spool photo |
+
+### Adding a spool
+
+- **Manual** — the form takes under 10 seconds; it is the fallback for everything.
+- **Barcode** — scan a retail UPC/EAN and pick a candidate. Only the box usually
+  has one, so this is a bonus path rather than the main one.
+- **Photo** — photograph the spool, label, or box and let the vision provider
+  prefill the form. Disabled, with an explanation, when no key is configured.
+
+The form also accepts an optional **sticker code**. Fill it with a pre-printed
+barcode's number and that number becomes the spool's scan code, which is the
+quickest way to bring a set of blank barcode labels into use.
+
+### Enrichment providers
+
+| Provider | Needs a key | Used for |
+|---|---|---|
+| Open Food Facts | no | EAN lookup, broad coverage |
+| UPCitemdb (trial) | no | Retail UPC lookup, ~100 requests/day |
+| OpenAI `gpt-4o-mini` | yes | Reading photographed labels |
+
+Barcode results are cached in SQLite for 30 days, including misses — the free
+tiers are rate limited, and re-asking for a code nobody knows about would burn
+the daily quota.
 
 ### Scanning without a keyboard
 
@@ -58,6 +83,10 @@ voice, and image caching are not implemented yet.
 | `POST /api/scan` | `{"code": "...", "session_id": "..."}` — the core state machine |
 | `GET /api/scan/state?session_id=...` | Restore an in-flight scan after a refresh |
 | `POST /api/scan/reset` | Drop an open session |
+| `POST /api/spools/{id_or_code}/photo` | Multipart upload; downscaled and stored |
+| `GET /api/lookup/barcode/{code}` | `{enabled, cached, candidates[]}` from the lookup pipeline |
+| `POST /api/lookup/photo` | Multipart upload; `{enabled, candidates[]}` from the vision provider |
+| `GET /api/config` | Which enrichment features are switched on |
 
 `/api/scan` returns `action` as one of `awaiting_bin`, `awaiting_spool`,
 `moved`, `unknown`, or `idle`. Sessions live in SQLite with a 5-minute TTL, so
@@ -79,6 +108,11 @@ generated per kind (`BIN-0001`, `PRN-0001`, …) unless supplied.
   milestone's own definition of done is unreachable on a LAN.
 - **`@zxing/browser` is vendored** (MIT, `static/vendor/ZXING-LICENSE.txt`)
   instead of loaded from a CDN, so scanning works with no internet access.
+- **Photo recognition is behind a trait** (`PhotoRecognizer`) so another
+  provider can be added without touching the routes.
+- **Barcode lookups are cached including misses**, for 30 days. The free tiers
+  are rate limited, and a repeat lookup of an unknown code would otherwise burn
+  the daily quota.
 
 ## Requirements
 
@@ -96,7 +130,7 @@ Then open <http://localhost:8080/> — it redirects to `/scan`. The database is
 created at `./data/spoolodex.db` along with `-wal`/`-shm` files.
 
 ```bash
-cargo test          # 33 tests: CRUD, tree validation, scan flow, pages, QR
+cargo test          # 48 tests: CRUD, scan flow, pages, QR, lookups, images
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 ```
@@ -152,17 +186,28 @@ Precedence: environment variables → `$DATA_DIR/config.toml` → defaults.
 | `RUST_LOG` | `info`   | `tracing` filter directives                     |
 | `TLS_CERT` | —        | PEM certificate chain; enables HTTPS            |
 | `TLS_KEY`  | —        | PEM private key; must be set with `TLS_CERT`    |
+| `BARCODE_LOOKUP` | `on` | `off` disables the UPCitemdb / Open Food Facts pipeline |
+| `VISION_PROVIDER` | `none` | `none` or `openai`                    |
+| `OPENAI_API_KEY` | —   | Secret, environment-only; required by `VISION_PROVIDER=openai` |
+| `VISION_MODEL` | `gpt-4o-mini` | Any chat model that accepts images |
 
 ```toml
 # $DATA_DIR/config.toml
 port = 8080
 log_filter = "info"
 busy_timeout_secs = 5
+image_max_px = 800
+lookup_cache_days = 30
+barcode_lookup = true
+vision_provider = "none"
 # tls_cert = "/etc/spoolodex/cert.pem"
 # tls_key  = "/etc/spoolodex/key.pem"
 ```
 
-Secrets are environment-only by policy and never read from `config.toml`.
+Secrets are environment-only by policy; `OPENAI_API_KEY` is `serde(skip)` in the
+config struct, so it physically cannot be read from `config.toml`. Setting
+`VISION_PROVIDER=openai` without a key fails at startup rather than silently
+disabling the feature.
 
 ### Enabling HTTPS on the Pi
 
@@ -206,7 +251,7 @@ cargo zigbuild --release --target aarch64-unknown-linux-musl
 ```
 
 Result: `target/aarch64-unknown-linux-musl/release/spoolodex`, a statically
-linked binary around **4.8 MB** — well under the 10 MB budget. Copy it to the Pi
+linked binary around **6.2 MB** — well under the 10 MB budget. Copy it to the Pi
 and run it with `DATA_DIR=/srv/spoolodex`.
 
 For armv7 (Pi 2), substitute `armv7-unknown-linux-musleabihf`.
@@ -223,21 +268,24 @@ src/
   db.rs        SQLite pool, pragmas, migrations
   error.rs     AppError → JSON error responses
   events.rs    in-process event bus (phase-2 plugin seam)
+  images.rs    photo decode, downscale, re-encode, serving guard
   models.rs    serde/sqlx types
+  recognizers/ vision trait, barcode providers, lookup cache
   repo.rs      shared queries and code generation
   routes/
     mod.rs     router assembly, AppState, health
-    spools.rs  spools CRUD + move + history
+    spools.rs  spools CRUD + move + history + photo upload
     locations.rs locations CRUD + tree validation
     scan.rs    the scan state machine
+    lookup.rs  barcode and photo enrichment endpoints
     pages.rs   HTML pages, form handlers, embedded assets
 templates/     Askama templates (compiled in)
-static/        app.css, scan.js, nfc.js, vendor/ (embedded in the binary)
+static/        app.css, scan.js, add.js, nfc.js, vendor/ (embedded in the binary)
 migrations/    numbered sqlx migrations
 tests/         integration tests
 ```
 
-Later milestones add `recognizers/` and `voice/`.
+Later milestones add `voice/`.
 
 ## License
 

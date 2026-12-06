@@ -1,4 +1,4 @@
-use axum::extract::{Path, Query, State};
+use axum::extract::{Multipart, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -21,6 +21,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/spools/{id_or_code}/move", post(move_spool))
         .route("/spools/{id_or_code}/history", get(history))
+        .route("/spools/{id_or_code}/photo", post(upload_photo))
 }
 
 #[derive(Debug, Deserialize)]
@@ -273,6 +274,43 @@ async fn history(
     Ok(Json(json!({
         "spool": spool.short_code,
         "movements": movements,
+    })))
+}
+
+async fn upload_photo(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+    multipart: Multipart,
+) -> AppResult<Json<serde_json::Value>> {
+    let spool = repo::find_spool(&state.pool, &id_or_code).await?;
+    let upload = crate::routes::lookup::read_image_part(multipart).await?;
+
+    let images_dir = state.config.images_dir();
+    let max_px = state.config.image_max_px;
+    let spool_id = spool.id;
+
+    // Decoding and re-encoding are CPU-bound; keep them off the async runtime.
+    let stored = tokio::task::spawn_blocking(move || {
+        crate::images::store_spool_photo(&images_dir, spool_id, &upload.bytes, max_px)
+    })
+    .await
+    .map_err(|error| AppError::Internal(error.into()))?
+    .map_err(|error| AppError::bad_request(format!("could not process that image: {error}")))?;
+
+    let image_url = format!("/images/{}", stored.filename);
+
+    sqlx::query("UPDATE spools SET image_url = ?, updated_at = datetime('now') WHERE id = ?")
+        .bind(&image_url)
+        .bind(spool.id)
+        .execute(&state.pool)
+        .await?;
+
+    Ok(Json(json!({
+        "spool": spool.short_code,
+        "image_url": image_url,
+        "width": stored.width,
+        "height": stored.height,
+        "bytes": stored.bytes,
     })))
 }
 

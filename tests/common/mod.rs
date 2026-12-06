@@ -5,10 +5,12 @@ use axum::http::{header, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::Value;
+use spoolodex::config::Config;
 use spoolodex::routes::{router, AppState};
 use sqlx::SqlitePool;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tower::ServiceExt;
 
@@ -17,10 +19,17 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 pub struct TestApp {
     dir: PathBuf,
     pool: SqlitePool,
+    config: Arc<Config>,
 }
 
 impl TestApp {
+    /// Hermetic by default: barcode lookup is off so no test reaches the
+    /// network, and vision is unconfigured.
     pub async fn new() -> Self {
+        Self::with_options(false).await
+    }
+
+    pub async fn with_options(barcode_lookup: bool) -> Self {
         let unique = COUNTER.fetch_add(1, Ordering::SeqCst);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -33,11 +42,25 @@ impl TestApp {
             .await
             .expect("connect to database");
 
-        Self { dir, pool }
+        let config = Config {
+            data_dir: dir.clone(),
+            barcode_lookup,
+            ..Config::default()
+        };
+
+        Self {
+            dir,
+            pool,
+            config: Arc::new(config),
+        }
     }
 
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
+    }
+
+    pub fn dir(&self) -> &std::path::Path {
+        &self.dir
     }
 
     /// Close the pool, then remove the temporary directory.
@@ -55,7 +78,7 @@ impl TestApp {
     }
 
     fn router(&self) -> Router {
-        router(AppState::new(self.pool.clone()))
+        router(AppState::new(self.pool.clone()).with_config(self.config.clone()))
     }
 
     pub async fn call(
@@ -130,8 +153,107 @@ impl TestApp {
         )
     }
 
+    /// POST a multipart body with one file part.
+    pub async fn post_file(
+        &self,
+        uri: &str,
+        field: &str,
+        filename: &str,
+        content_type: &str,
+        bytes: Vec<u8>,
+    ) -> (StatusCode, Value) {
+        let boundary = "----spoolodex-test-boundary";
+        let mut body = Vec::new();
+
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            format!(
+                "Content-Disposition: form-data; name=\"{field}\"; filename=\"{filename}\"\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(format!("Content-Type: {content_type}\r\n\r\n").as_bytes());
+        body.extend_from_slice(&bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+        let response = self
+            .router()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(uri)
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(body))
+                    .expect("build request"),
+            )
+            .await
+            .expect("send request");
+
+        let status = response.status();
+        let raw = response
+            .into_body()
+            .collect()
+            .await
+            .expect("read body")
+            .to_bytes();
+
+        (status, serde_json::from_slice(&raw).unwrap_or(Value::Null))
+    }
+
+    /// Raw GET returning bytes, for stored images.
+    pub async fn get_bytes(&self, uri: &str) -> (StatusCode, Vec<u8>) {
+        let response = self
+            .router()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .body(Body::empty())
+                    .expect("build request"),
+            )
+            .await
+            .expect("send request");
+
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("read body")
+            .to_bytes()
+            .to_vec();
+
+        (status, bytes)
+    }
+
     pub async fn post(&self, uri: &str, body: Value) -> (StatusCode, Value) {
         self.call(Method::POST, uri, Some(body)).await
+    }
+
+    /// POST an `application/x-www-form-urlencoded` body, as a browser form does.
+    pub async fn post_form(&self, uri: &str, fields: &[(&str, &str)]) -> StatusCode {
+        let body = fields
+            .iter()
+            .map(|(key, value)| format!("{}={}", form_encode(key), form_encode(value)))
+            .collect::<Vec<_>>()
+            .join("&");
+
+        let response = self
+            .router()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(uri)
+                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                    .body(Body::from(body))
+                    .expect("build request"),
+            )
+            .await
+            .expect("send request");
+
+        response.status()
     }
 
     pub async fn patch(&self, uri: &str, body: Value) -> (StatusCode, Value) {
@@ -165,4 +287,18 @@ impl TestApp {
         assert_eq!(status, StatusCode::CREATED, "create location: {body}");
         body["short_code"].as_str().expect("short_code").to_string()
     }
+}
+
+fn form_encode(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }

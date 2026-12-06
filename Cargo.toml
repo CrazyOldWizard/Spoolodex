@@ -10,9 +10,16 @@ repository = "https://github.com/CrazyOldWizard/Spoolodex"
 [dependencies]
 anyhow = "1"
 askama = "0.14.0"
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
 axum-server = { version = "0.9.2", features = ["tls-rustls"] }
+base64 = "0.23.1"
+image = { version = "0.25.6", default-features = false, features = ["jpeg", "png"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+reqwest = { version = "0.12", default-features = false, features = [
+  "json",
+  "multipart",
+  "rustls-tls",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.8", default-features = false, features = [
@@ -21,7 +28,7 @@ sqlx = { version = "0.8", default-features = false, features = [
   "migrate",
   "macros",
 ] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "fs"] }
 toml = "0.8"
 tower-http = { version = "0.6", features = ["compression-gzip", "trace"] }
 tracing = "0.1"

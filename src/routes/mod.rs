@@ -1,20 +1,25 @@
 use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
+use std::sync::Arc;
 use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 
 pub mod locations;
+pub mod lookup;
 pub mod pages;
 pub mod scan;
 pub mod spools;
 
+use crate::config::Config;
 use crate::events::Bus;
 
 #[derive(Clone)]
 pub struct AppState {
     pub pool: SqlitePool,
     pub bus: Bus,
+    pub http: reqwest::Client,
+    pub config: Arc<Config>,
     /// True when the server itself terminates TLS; used to build absolute URLs
     /// for QR codes and NFC tags.
     pub tls_enabled: bool,
@@ -22,15 +27,28 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(pool: SqlitePool) -> Self {
+        let http = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .user_agent(concat!("Spoolodex/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .unwrap_or_default();
+
         Self {
             pool,
             bus: Bus::new(),
+            http,
+            config: Arc::new(Config::default()),
             tls_enabled: false,
         }
     }
 
     pub fn with_tls(mut self, enabled: bool) -> Self {
         self.tls_enabled = enabled;
+        self
+    }
+
+    pub fn with_config(mut self, config: Arc<Config>) -> Self {
+        self.config = config;
         self
     }
 }
@@ -51,6 +69,7 @@ fn api_router() -> Router<AppState> {
         .merge(spools::router())
         .merge(locations::router())
         .merge(scan::router())
+        .merge(lookup::router())
 }
 
 async fn version() -> Json<Value> {

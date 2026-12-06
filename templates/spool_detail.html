@@ -52,6 +52,24 @@
   </dl>
 
   <div class="card">
+    <h2>Photo</h2>
+    <div class="photo-block">
+      {% if image_url.is_empty() %}
+      <div class="photo swatch" style="background: {{ color_hex }}"></div>
+      <p class="muted small">No photo yet — the colour swatch stands in for it.</p>
+      {% else %}
+      <img class="photo" src="{{ image_url }}" alt="Photo of {{ short_code }}" />
+      {% endif %}
+    </div>
+    <form method="post" action="/spools/{{ short_code }}/photo"
+          enctype="multipart/form-data" class="inline-form">
+      <input type="file" name="photo" accept="image/*" capture="environment" required />
+      <button type="submit">Upload photo</button>
+    </form>
+    <p class="muted small">Photos are scaled down to keep the Pi's disk happy.</p>
+  </div>
+
+  <div class="card">
     <h2>Tag this spool</h2>
     <p class="muted">
       Write an NFC tag, or print the QR code and stick it on the spool. Either one

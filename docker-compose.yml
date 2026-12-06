@@ -17,3 +17,7 @@ services:
       # into the container to enable TLS.
       # TLS_CERT: /data/cert.pem
       # TLS_KEY: /data/key.pem
+      # Barcode lookup needs no key. Vision needs an OpenAI key.
+      # BARCODE_LOOKUP: "on"
+      # VISION_PROVIDER: ""
+      # VISION_MODEL: gpt-4o-mini

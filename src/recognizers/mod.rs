@@ -1,0 +1,128 @@
+//! Turning a photo or a barcode into suggested spool fields.
+//!
+//! `PhotoRecognizer` is the seam for swapping vision providers; barcode lookup
+//! is a separate pipeline because it does not involve an image at all.
+
+pub mod barcode;
+pub mod vision;
+
+use crate::error::AppResult;
+use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
+use std::future::Future;
+use std::pin::Pin;
+
+/// One candidate the user can accept or edit. Every field is optional because
+/// recognition is best-effort.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Suggestion {
+    /// Where this came from, e.g. `open-food-facts`, `upcitemdb`, `openai`.
+    pub source: String,
+    pub brand: Option<String>,
+    pub material: Option<String>,
+    pub color_name: Option<String>,
+    pub color_hex: Option<String>,
+    pub weight_grams: Option<i64>,
+    /// Human-readable product name.
+    pub name: Option<String>,
+    pub image_url: Option<String>,
+}
+
+impl Suggestion {
+    pub fn new(source: impl Into<String>) -> Self {
+        Self {
+            source: source.into(),
+            ..Default::default()
+        }
+    }
+
+    /// Drop candidates that carry no useful field.
+    pub fn is_useful(&self) -> bool {
+        self.brand.is_some()
+            || self.material.is_some()
+            || self.color_name.is_some()
+            || self.name.is_some()
+            || self.image_url.is_some()
+    }
+
+    pub fn clean(mut self) -> Self {
+        fn tidy(value: Option<String>) -> Option<String> {
+            value
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        }
+        self.brand = tidy(self.brand);
+        self.material = tidy(self.material).map(|m| m.to_ascii_uppercase());
+        self.color_name = tidy(self.color_name);
+        self.color_hex = tidy(self.color_hex);
+        self.name = tidy(self.name);
+        self.image_url = tidy(self.image_url);
+        self
+    }
+}
+
+pub struct PhotoInput {
+    pub bytes: Vec<u8>,
+    pub mime: String,
+}
+
+pub type RecognizerFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Implemented by each vision provider. Boxed futures keep the trait
+/// object-safe so the provider can be chosen at runtime from config.
+pub trait PhotoRecognizer: Send + Sync {
+    fn source(&self) -> &'static str;
+
+    fn recognize<'a>(
+        &'a self,
+        input: PhotoInput,
+    ) -> RecognizerFuture<'a, Result<Vec<Suggestion>, String>>;
+}
+
+// ---------- cache ----------
+
+pub async fn cached(
+    pool: &SqlitePool,
+    key: &str,
+    window: &str,
+) -> AppResult<Option<Vec<Suggestion>>> {
+    let payload: Option<String> = sqlx::query_scalar(
+        "SELECT payload FROM lookup_cache
+         WHERE key = ? AND fetched_at > datetime('now', ?)",
+    )
+    .bind(key)
+    .bind(window)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(payload.and_then(|text| serde_json::from_str(&text).ok()))
+}
+
+pub async fn store_cache(pool: &SqlitePool, key: &str, items: &[Suggestion]) -> AppResult<()> {
+    let payload = serde_json::to_string(items)?;
+    sqlx::query(
+        "INSERT INTO lookup_cache (key, payload, fetched_at)
+         VALUES (?, ?, datetime('now'))
+         ON CONFLICT(key) DO UPDATE SET
+             payload = excluded.payload,
+             fetched_at = excluded.fetched_at",
+    )
+    .bind(key)
+    .bind(payload)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+pub fn barcode_cache_key(code: &str) -> String {
+    format!("barcode:{code}")
+}
+
+/// Normalise a scanned barcode: retail codes are 8-14 digits. Anything with
+/// other characters, or an implausible length, is not worth a lookup.
+pub fn normalize_barcode(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let all_digits = !trimmed.is_empty() && trimmed.chars().all(|c| c.is_ascii_digit());
+    (all_digits && (8..=14).contains(&trimmed.len())).then(|| trimmed.to_string())
+}

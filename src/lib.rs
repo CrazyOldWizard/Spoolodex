@@ -6,7 +6,9 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod events;
+pub mod images;
 pub mod models;
+pub mod recognizers;
 pub mod repo;
 pub mod routes;
 

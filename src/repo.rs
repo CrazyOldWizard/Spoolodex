@@ -29,22 +29,29 @@ fn parse_id(raw: &str) -> Option<i64> {
 
 pub async fn find_spool(pool: &SqlitePool, id_or_code: &str) -> AppResult<Spool> {
     let key = id_or_code.trim();
-    let spool = match parse_id(key) {
-        Some(id) => {
-            sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE id = ?")
-                .bind(id)
-                .fetch_optional(pool)
-                .await?
-        }
-        None => {
-            sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE short_code = ? COLLATE NOCASE")
-                .bind(key)
-                .fetch_optional(pool)
-                .await?
-        }
-    };
 
-    spool.ok_or_else(|| AppError::not_found(format!("no spool matches '{key}'")))
+    // Short code first: sticker labels are frequently all digits, so a numeric
+    // code must not be mistaken for a primary key.
+    if let Some(spool) =
+        sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE short_code = ? COLLATE NOCASE")
+            .bind(key)
+            .fetch_optional(pool)
+            .await?
+    {
+        return Ok(spool);
+    }
+
+    if let Some(id) = parse_id(key) {
+        if let Some(spool) = sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE id = ?")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+        {
+            return Ok(spool);
+        }
+    }
+
+    Err(AppError::not_found(format!("no spool matches '{key}'")))
 }
 
 /// Spool by short code, falling back to the manufacturer barcode.
@@ -73,24 +80,28 @@ pub async fn find_spool_for_scan(pool: &SqlitePool, code: &str) -> AppResult<Opt
 
 pub async fn find_location(pool: &SqlitePool, id_or_code: &str) -> AppResult<Location> {
     let key = id_or_code.trim();
-    let location = match parse_id(key) {
-        Some(id) => {
+
+    if let Some(location) =
+        sqlx::query_as::<_, Location>("SELECT * FROM locations WHERE short_code = ? COLLATE NOCASE")
+            .bind(key)
+            .fetch_optional(pool)
+            .await?
+    {
+        return Ok(location);
+    }
+
+    if let Some(id) = parse_id(key) {
+        if let Some(location) =
             sqlx::query_as::<_, Location>("SELECT * FROM locations WHERE id = ?")
                 .bind(id)
                 .fetch_optional(pool)
                 .await?
+        {
+            return Ok(location);
         }
-        None => {
-            sqlx::query_as::<_, Location>(
-                "SELECT * FROM locations WHERE short_code = ? COLLATE NOCASE",
-            )
-            .bind(key)
-            .fetch_optional(pool)
-            .await?
-        }
-    };
+    }
 
-    location.ok_or_else(|| AppError::not_found(format!("no location matches '{key}'")))
+    Err(AppError::not_found(format!("no location matches '{key}'")))
 }
 
 pub async fn find_location_opt(pool: &SqlitePool, id_or_code: &str) -> AppResult<Option<Location>> {

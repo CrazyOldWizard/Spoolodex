@@ -26,10 +26,13 @@ pub fn router() -> Router<AppState> {
         .route("/spools", get(spools_page))
         .route("/spools/new", post(create_spool_form))
         .route("/spools/{id_or_code}", get(spool_detail))
+        .route("/spools/{id_or_code}/photo", post(upload_photo_form))
+        .route("/static/add.js", get(add_js))
         .route("/locations", get(locations_page))
         .route("/locations/new", post(create_location_form))
         .route("/locations/{id_or_code}", get(location_detail))
         .route("/qr/{code}", get(qr))
+        .route("/images/{file}", get(stored_image))
         .route("/static/app.css", get(css))
         .route("/static/scan.js", get(scan_js))
         .route("/static/nfc.js", get(nfc_js))
@@ -49,6 +52,8 @@ struct SpoolsPage {
     materials: Vec<String>,
     locations: Vec<Location>,
     error: String,
+    vision_enabled: bool,
+    barcode_enabled: bool,
 }
 
 #[derive(Template)]
@@ -78,6 +83,7 @@ struct SpoolDetailPage {
     updated_at: String,
     history: Vec<MovementRow>,
     scan_path: String,
+    image_url: String,
 }
 
 #[derive(Template)]
@@ -174,6 +180,8 @@ async fn spools_page(
             materials,
             locations: sorted_locations,
             error: params.error.unwrap_or_default(),
+            vision_enabled: state.config.vision_enabled(),
+            barcode_enabled: state.config.barcode_lookup,
         }
         .render()?,
     ))
@@ -284,6 +292,7 @@ async fn spool_detail(
             updated_at: spool.updated_at.clone(),
             history,
             scan_path: format!("/scan/{}", spool.short_code),
+            image_url: spool.image_url.clone().unwrap_or_default(),
         }
         .render()?,
     ))
@@ -359,6 +368,30 @@ async fn qr(
             (header::CACHE_CONTROL, "public, max-age=300"),
         ],
         svg,
+    )
+        .into_response())
+}
+
+/// Serve a stored spool photo. Filenames are ours (`{id}.jpg`), so anything
+/// else is rejected rather than resolved, which also rules out traversal.
+async fn stored_image(
+    State(state): State<AppState>,
+    Path(file): Path<String>,
+) -> AppResult<Response> {
+    let Some(path) = crate::images::resolve_stored_image(&state.config.images_dir(), &file) else {
+        return Err(AppError::not_found("no such image"));
+    };
+
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|error| AppError::Internal(error.into()))?;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "public, max-age=604800"),
+        ],
+        bytes,
     )
         .into_response())
 }
@@ -446,6 +479,8 @@ fn label_without_code(spool: &Spool) -> String {
 pub struct SpoolForm {
     material: String,
     #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
     brand: Option<String>,
     #[serde(default)]
     color_name: Option<String>,
@@ -502,7 +537,7 @@ fn parse_grams(value: &Option<String>) -> Option<i64> {
 async fn create_spool_form(State(state): State<AppState>, Form(form): Form<SpoolForm>) -> Redirect {
     let body = NewSpool {
         material: form.material,
-        short_code: None,
+        short_code: form.code,
         brand: form.brand,
         color_name: form.color_name,
         color_hex: form.color_hex,
@@ -538,6 +573,56 @@ async fn create_location_form(
     }
 }
 
+/// Progressively-enhanced photo upload from the spool detail page.
+async fn upload_photo_form(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+    multipart: axum::extract::Multipart,
+) -> Redirect {
+    let target = format!("/spools/{id_or_code}");
+
+    let spool = match repo::find_spool(&state.pool, &id_or_code).await {
+        Ok(spool) => spool,
+        Err(error) => return form_error(&target, &error),
+    };
+
+    let upload = match crate::routes::lookup::read_image_part(multipart).await {
+        Ok(upload) => upload,
+        Err(error) => return form_error(&target, &error),
+    };
+
+    let images_dir = state.config.images_dir();
+    let max_px = state.config.image_max_px;
+    let spool_id = spool.id;
+
+    let stored = tokio::task::spawn_blocking(move || {
+        crate::images::store_spool_photo(&images_dir, spool_id, &upload.bytes, max_px)
+    })
+    .await;
+
+    match stored {
+        Ok(Ok(stored)) => {
+            let image_url = format!("/images/{}", stored.filename);
+            if let Err(error) = sqlx::query(
+                "UPDATE spools SET image_url = ?, updated_at = datetime('now') WHERE id = ?",
+            )
+            .bind(&image_url)
+            .bind(spool.id)
+            .execute(&state.pool)
+            .await
+            {
+                return form_error(&target, &AppError::Internal(error.into()));
+            }
+            Redirect::to(&target)
+        }
+        Ok(Err(error)) => form_error(
+            &target,
+            &AppError::bad_request(format!("could not process that image: {error}")),
+        ),
+        Err(error) => form_error(&target, &AppError::Internal(error.into())),
+    }
+}
+
 // ---------- bundled assets ----------
 
 fn asset(content_type: &'static str, body: &'static str) -> Response {
@@ -569,6 +654,13 @@ async fn nfc_js() -> Response {
     asset(
         "text/javascript; charset=utf-8",
         include_str!("../../static/nfc.js"),
+    )
+}
+
+async fn add_js() -> Response {
+    asset(
+        "text/javascript; charset=utf-8",
+        include_str!("../../static/add.js"),
     )
 }
 
