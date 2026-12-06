@@ -49,10 +49,25 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Diagnose the image
+        run: |
+          set +e
+          echo "=== binary in the image ==="
+          docker run --rm --entrypoint /bin/sh spoolodex:ci -c \
+            'id; ls -l /usr/local/bin/spoolodex; head -c 4 /usr/local/bin/spoolodex | od -An -c'
+          echo "=== foreground run (10s cap) ==="
+          timeout 10 docker run --rm --name spoolodex-fg -p 8081:8080 spoolodex:ci
+          echo "foreground exit=$?"
+          echo "=== done ==="
+
       - name: Run the container and check health
         run: |
           set -eu
           docker run -d --name spoolodex-ci -p 8080:8080 spoolodex:ci
+          sleep 2
+          docker inspect --format \
+            'status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}} oom={{.State.OOMKilled}}' \
+            spoolodex-ci || true
           for _ in $(seq 1 30); do
             if curl -fsS http://localhost:8080/healthz; then
               echo
