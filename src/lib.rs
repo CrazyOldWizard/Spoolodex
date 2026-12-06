@@ -1,0 +1,11 @@
+//! Spoolodex — self-hosted 3D printer filament spool tracker.
+//!
+//! Library target so integration tests can exercise the router directly.
+
+pub mod config;
+pub mod db;
+pub mod events;
+pub mod routes;
+
+/// Package version reported by `/version`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

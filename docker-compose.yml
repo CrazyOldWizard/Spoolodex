@@ -1,0 +1,15 @@
+services:
+  spoolodex:
+    image: ghcr.io/crazyoldwizard/spoolodex:latest
+    # For a local build instead: comment out `image` and uncomment `build`.
+    # build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      RUST_LOG: info
+      # Secrets are environment-only; config.toml may hold everything else.
+      # OPENAI_API_KEY: ""
+      # VISION_PROVIDER: openai
