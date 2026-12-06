@@ -1,7 +1,8 @@
 name: Release
 
-# Publishes the multi-arch image to GHCR and attaches the Pi tarball to the
-# GitHub release. Triggered by a version tag, or manually.
+# Publishes prebuilt binaries for every platform and the multi-arch image,
+# then attaches the binaries to the GitHub release. Triggered by a version tag,
+# or manually (which only builds, it does not publish).
 on:
   push:
     tags: ["v*"]
@@ -25,6 +26,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
+        if: startsWith(github.ref, 'refs/tags/')
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -41,58 +43,147 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
 
-      # amd64 for a desktop, arm64 for every Pi from the 3 onwards.
-      # Pi 2 (armv7) is built separately: see docs/INSTALL-PI.md.
-      - name: Build and push
+      # amd64 for desktops and servers, arm64 for every Pi from the 3 onwards.
+      # Pi 2 (armv7) uses the tarball instead: see docs/INSTALL-PI.md.
+      - name: Build (and push, on a tag)
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          # A manual dispatch only validates the build; publishing needs a tag.
           push: ${{ startsWith(github.ref, 'refs/tags/') }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  tarball:
-    runs-on: ubuntu-latest
+  binaries:
+    name: binaries (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux: static musl, so the binary needs nothing installed.
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            linux: true
+            zig: true
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            linux: true
+            zig: true
+          - os: ubuntu-latest
+            target: armv7-unknown-linux-musleabihf
+            linux: true
+            zig: true
+          # Windows: MSVC is native on the runner and needs no extra runtime.
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            linux: false
+            zig: false
+          # macOS must be built on macOS; there is no cross toolchain for it.
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            linux: false
+            zig: false
+          - os: macos-13
+            target: x86_64-apple-darwin
+            linux: false
+            zig: false
+
     steps:
       - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-unknown-linux-musl
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
 
-      - uses: goto-bus-stop/setup-zig@v2
+      # Zig supplies a C toolchain for the musl targets, which is what makes a
+      # fully static Linux binary possible without a distro sysroot.
+      - if: matrix.zig
+        uses: goto-bus-stop/setup-zig@v2
         with:
           version: 0.13.0
 
-      - name: Install cargo-zigbuild
+      - if: matrix.zig
+        name: Install cargo-zigbuild
         run: cargo install cargo-zigbuild --locked
 
-      - name: Build the arm64 binary
-        run: cargo zigbuild --release --target aarch64-unknown-linux-musl
+      - name: Build
+        run: ${{ matrix.zig && 'cargo zigbuild' || 'cargo build' }} --release --locked --target ${{ matrix.target }}
 
-      - name: Assemble the tarball
+      - name: Verify it is a real binary
+        shell: bash
+        run: |
+          set -eu
+          bin="target/${{ matrix.target }}/release/spoolodex"
+          [ -f "$bin" ] || bin="$bin.exe"
+          size=$(wc -c < "$bin")
+          echo "$bin is $size bytes"
+          # Guards the placeholder-binary trap that hit the Docker build.
+          [ "$size" -gt 1000000 ]
+
+      - name: Package (unix)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           set -eu
           version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          stage="spoolodex-${version}-aarch64-unknown-linux-musl"
-          mkdir -p "dist/$stage"
-          cp target/aarch64-unknown-linux-musl/release/spoolodex "dist/$stage/"
-          cp deploy/spoolodex.service deploy/install.sh "dist/$stage/"
-          cp -r docs "dist/$stage/docs"
-          # Shell scripts must not carry CRLF.
-          sed -i 's/\r$//' "dist/$stage/install.sh"
-          chmod +x "dist/$stage/install.sh"
-          tar -czf "dist/$stage.tar.gz" -C dist "$stage"
+          name="spoolodex-${version}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/spoolodex" "dist/$name/"
+          cp LICENSE README.md "dist/$name/"
+          if [ "${{ matrix.linux }}" = "true" ]; then
+            cp -r docs "dist/$name/docs"
+            cp deploy/spoolodex.service deploy/install.sh "dist/$name/"
+            sed -i 's/\r$//' "dist/$name/install.sh"
+            chmod +x "dist/$name/install.sh"
+          fi
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
           ls -lh dist
 
+      - name: Package (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' |
+            Select-Object -First 1).Matches.Groups[1].Value
+          $name = "spoolodex-$version-${{ matrix.target }}"
+          New-Item -ItemType Directory -Path "dist/$name" -Force | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/spoolodex.exe" "dist/$name/"
+          Copy-Item LICENSE, README.md "dist/$name/"
+          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip" -Force
+          Get-ChildItem dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spoolodex-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [binaries]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List what will be published
+        run: ls -lh dist
+
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.tar.gz
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
