@@ -49,6 +49,10 @@ cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 ```
 
+If you touched `migrations/`, also run `sh scripts/check-migrations.sh` (or
+`.\scripts\check-migrations.ps1` on Windows) — see
+[Adding a migration](#adding-a-migration).
+
 Clippy warnings are errors. If a lint is genuinely wrong for a given line,
 justify the `#[allow(...)]` in a comment rather than disabling it crate-wide.
 
@@ -89,11 +93,36 @@ A few decisions that will look unusual until you know why:
 ## Adding a migration
 
 Create `migrations/000N_short_description.sql`. They run automatically at
-startup and are applied in filename order. Never edit an applied migration —
-add a new one.
+startup and are applied in filename order.
+
+**Never edit, rename or delete a migration that has already been applied.** Add
+a new one instead.
+
+This is enforced in three places, because getting it wrong breaks existing
+installations rather than the build:
+
+1. **sqlx checksums** every applied migration and refuses to start against an
+   existing database when one changes:
+   `migration 1 was previously applied but has been modified`. That is a real
+   safety net, but it fires at deploy time — on your Pi, during an upgrade.
+2. **CI** runs `scripts/check-migrations.sh` against the pull request's base
+   branch and fails on any modified, deleted or renamed migration. It also
+   rejects filenames that sqlx would silently ignore, such as `5-fix.sql`.
+3. **Locally**, run the same check before pushing:
+
+   ```powershell
+   .\scripts\check-migrations.ps1          # Windows
+   ```
+   ```bash
+   sh scripts/check-migrations.sh          # Linux / macOS
+   ```
+
+   It defaults to comparing against `origin/main`; pass a different ref as the
+   first argument if needed. It fails closed if the ref cannot be resolved,
+   rather than passing vacuously.
 
 If you add a column that search should cover, update the `spools_fts` triggers
-in `0004_spools_fts.sql`'s follow-up migration and rebuild the index.
+in a new migration and rebuild the index there.
 
 ## Adding a vision provider
 
