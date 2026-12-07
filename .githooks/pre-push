@@ -11,12 +11,23 @@
 #
 # It is opt-in because a hook that refuses pushes is rude if you did not ask
 # for it.
+#
+# Only shell builtins are used (`printf`, parameter expansion) so this works
+# under a minimal PATH, which is what Windows hands to sh.exe.
 set -eu
 
 zero=0000000000000000000000000000000000000000
+cr=$(printf '\r')
 status=0
 
 while read -r local_ref local_sha remote_ref remote_sha; do
+    # Some Windows callers feed CRLF on stdin, and a stray \r turns a commit id
+    # into an unresolvable revision.
+    local_ref=${local_ref%$cr}
+    local_sha=${local_sha%$cr}
+    remote_ref=${remote_ref%$cr}
+    remote_sha=${remote_sha%$cr}
+
     # Branch deletion: nothing to inspect.
     [ "$local_sha" = "$zero" ] && continue
 
@@ -36,7 +47,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     # rather than blocking a push we cannot reason about.
     [ -n "$base" ] || continue
 
-    changed=$(git diff --name-status --diff-filter=MDR "$base" "$local_sha" -- migrations/ || true)
+    # Explicit status rather than `|| true`: silently passing when git cannot
+    # answer is how you ship the mistake this hook exists to prevent.
+    if ! changed=$(git diff --name-status --diff-filter=MDR "$base" "$local_sha" -- migrations/); then
+        echo "warning: could not compare migrations against $base; not blocking." >&2
+        continue
+    fi
+
     if [ -n "$changed" ]; then
         echo "" >&2
         echo "Refusing to push: existing migrations must never change." >&2
