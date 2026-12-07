@@ -6,7 +6,7 @@ actually verified rather than what is usually true.
 
 ## Already verified clean
 
-Checked against the tracked files and the full commit history:
+Checked against the tracked files and the commit history at the time of writing:
 
 - **No credentials.** Scanned for `sk-…` keys, PEM private keys, and
   `OPENAI_API_KEY=…` assignments: no matches. `OPENAI_API_KEY` is `serde(skip)`
@@ -19,35 +19,65 @@ Checked against the tracked files and the full commit history:
   not the author's real address.
 - **Third-party attribution present.** `LICENSE` (MIT) and
   `static/vendor/ZXING-LICENSE.txt` (MIT, for `@zxing/browser`) both ship.
+- **Commit authorship resolves.** The author email is verified on the GitHub
+  account, so commits will attribute to the profile once public.
 
-## Decide before flipping
+## Things to know before flipping
 
-### 1. Your email address becomes public
+### 1. The commit author email — resolved
 
 Commit authors in the history are:
 
 ```
-Ben Haycraft <haycraft2@gmail.com>
-CrazyOldWizard <CrazyOldWizard@users.noreply.github.com>
+Ben Haycraft <haycraft2@gmail.com>                              (23 commits)
+CrazyOldWizard <CrazyOldWizard@users.noreply.github.com>        (1 commit)
 ```
 
-The first is a real address, attached to every commit authored locally. Once
-the repository is public, anyone can read it and scrapers will.
+`haycraft2@gmail.com` is **verified** on the GitHub account, so all commits will
+attribute to the profile once the repository is public. That part needs no
+action — without a verified address they would have appeared unattributed.
 
-Pick one:
+What "verified" does not do, and what the account's **Private** email setting
+does not do either:
 
-- **Accept it.** Fine for most hobby projects, and it is already in the history
-  either way unless you rewrite.
-- **Use the noreply address from now on** — future commits stop leaking it,
-  past ones still do:
+| | Effect |
+|---|---|
+| Private email setting — profile | Hides the address on the profile page |
+| Private email setting — web UI commits | Uses `noreply` for commits made on github.com |
+| Private email setting — **git history** | **No effect.** The address stays in every existing commit object |
 
-  ```bash
-  git config user.email "CrazyOldWizard@users.noreply.github.com"
-  ```
+So the string remains readable by anyone who clones:
 
-- **Rewrite the history** with `git-filter-repo --email-callback`. This changes
-  every commit SHA and is irreversible without a backup. Only worth it if the
-  address matters to you.
+```bash
+git log --format='%an <%ae>'
+```
+
+The same is visible through the web UI via any commit's `.patch` URL, which has
+a `From:` line.
+
+**Going forward is already handled.** This clone uses the account's noreply
+address, set at repository scope so other projects are unaffected:
+
+```bash
+git config --local user.email "24765692+CrazyOldWizard@users.noreply.github.com"
+```
+
+The ID-prefixed form is used rather than `CrazyOldWizard@users.noreply.github.com`
+because it survives a username change. `git var GIT_AUTHOR_IDENT` prints exactly
+what the next commit will use.
+
+**History is deliberately left alone.** A personal address in the history of a
+hobby project is ordinary, and a rewrite buys partial erasure at the cost of an
+irreversible history change. If you decide otherwise, it is cheapest before the
+first tag: `git filter-repo --mailmap` across 24 commits with no tags, no
+releases and no collaborators takes seconds. Note that a force-push makes old
+commits unreachable but does not guarantee their removal — GitHub keeps them
+addressable by SHA until garbage collection.
+
+Optional enforcement, in **Settings → Emails**: *Block command line pushes that
+expose my email*. This rejects a push whose commits carry a private address, so
+a wrong identity fails loudly instead of leaking quietly. It is currently **off**
+— the pushes in this repository succeeded while using the real address.
 
 ### 2. `PLAN.md` reads as an internal planning document
 
