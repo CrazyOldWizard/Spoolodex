@@ -29,6 +29,27 @@ jobs:
       - name: Test
         run: cargo test --all-targets
 
+  # Applied migrations are immutable. sqlx already refuses to start when a
+  # checksum changes, but that only fires at deploy time against a real
+  # database; this catches it at review time, where it is cheap to fix.
+  migrations:
+    name: migrations are append-only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The comparison needs history, not just the merged tree.
+          fetch-depth: 0
+
+      - name: Check migrations
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="origin/${{ github.base_ref }}"
+          else
+            base="HEAD^"
+          fi
+          sh scripts/check-migrations.sh "$base"
+
   # The Dockerfile cannot be built on the developer's machine, so CI is where
   # it gets proven: build it, run it, and require /healthz to answer.
   docker:
