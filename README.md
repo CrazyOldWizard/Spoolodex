@@ -7,11 +7,16 @@ own.
 
 See [PLAN.md](./PLAN.md) for the full design and milestone breakdown.
 
+- [Installing on a Raspberry Pi](./docs/INSTALL-PI.md)
+- [Contributing](./CONTRIBUTING.md) · [Security model](./SECURITY.md) · [Changelog](./CHANGELOG.md)
+
 ## Status
 
-**Milestone 5 — packaging.** The app is feature-complete for v1 and now
-packages for a Raspberry Pi: a static arm64 binary in a systemd service, or a
-multi-arch Docker image. See **[docs/INSTALL-PI.md](./docs/INSTALL-PI.md)**.
+**Milestone 6 — v1.** Feature-complete for the scope in [PLAN.md](./PLAN.md). It
+packages for a Raspberry Pi as a static arm64 binary in a systemd service, or as
+a multi-arch Docker image, and ships prebuilt binaries for Linux, Windows and
+macOS. See [CHANGELOG.md](./CHANGELOG.md) for what is done and what is still
+unverified.
 
 ### Pages
 
@@ -151,6 +156,9 @@ generated per kind (`BIN-0001`, `PRN-0001`, …) unless supplied.
   browser APIs, so the Pi only ever sees a text string.
 - **Locations use substring search, not FTS5.** The table is tiny; a second
   index would be machinery without a payoff.
+- **Webhooks are specified but not implemented.** `plugins.example/webhook/`
+  documents the event contract and ships a receiver, and a test fails if the
+  samples drift, but the outbound delivery itself is phase 2.
 
 ## Requirements
 
@@ -293,6 +301,13 @@ The Linux archives also contain the systemd unit and installer. Or use the
 multi-arch Docker image, which works on all three operating systems via Docker
 Desktop.
 
+## Plugins (phase 2)
+
+Domain events are already emitted on an in-process bus in `src/events.rs`, but
+nothing subscribes yet. [plugins.example/webhook/](./plugins.example/webhook/)
+documents the event contract and includes a runnable receiver, so external
+scripts can be written against a stable shape.
+
 ## Installing on a Pi
 
 See **[docs/INSTALL-PI.md](./docs/INSTALL-PI.md)** for the full walkthrough
@@ -358,6 +373,10 @@ templates/     Askama templates (compiled in)
 static/        app.css, scan.js, add.js, nfc.js, voice.js, vendor/
 migrations/    numbered sqlx migrations
 tests/         integration tests
+deploy/        systemd unit and installer
+scripts/       package.ps1 (build release artifacts)
+docs/          Pi install guide
+plugins.example/ documented phase-2 webhook contract
 ```
 
 ## License

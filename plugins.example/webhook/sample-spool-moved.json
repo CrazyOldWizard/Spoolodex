@@ -1,0 +1,5 @@
+{
+  "type": "spool_moved",
+  "spool_id": 1,
+  "to_location_id": 2
+}

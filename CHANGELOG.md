@@ -1,0 +1,80 @@
+# Changelog
+
+All notable changes are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Nothing yet.
+
+## [1.0.0] — unreleased
+
+First complete build. Everything below works and is covered by tests unless
+noted under *Known gaps*.
+
+### Added
+
+- **Core scan loop.** Scan a spool, then a bin, and the spool moves. Sessions
+  live in SQLite with a five-minute TTL, so an interrupted scan survives a
+  restart, and scanning a different spool replaces the held one.
+- **Spools and locations CRUD**, with generated codes (`SP-0001`, `BIN-0001`)
+  or codes you supply. Location reparenting rejects cycles.
+- **Photo storage.** Uploads are downscaled to an 800 px longest edge, re-encoded
+  as JPEG, and stored under `DATA_DIR/images`.
+- **Barcode lookup** over Open Food Facts and UPCitemdb, both keyless, with
+  results cached for 30 days including misses.
+- **Photo recognition** via a `PhotoRecognizer` trait with an OpenAI
+  implementation, disabled cleanly when no key is configured.
+- **Full-text search** over brand, material, colour and notes using FTS5 with
+  prefix terms and trigger-maintained indexing.
+- **Spoken queries.** A rule-based parser covers where-is, what-bins-have,
+  what-is-in, how-many, count-all, list, unassigned and move. Speech runs in the
+  browser, so it costs the server nothing.
+- **Camera scanning** with `BarcodeDetector` where available and a vendored
+  `@zxing/browser` fallback, loaded only when the camera opens.
+- **NFC and QR tagging.** `/scan/{code}` deep links, NDEF URL writing on Android
+  Chrome, and server-rendered QR codes for everything else.
+- **Optional TLS**, because the camera and Web NFC need a secure context.
+- **Packaging:** a static binary per platform (Linux x86-64/arm64/armv7,
+  Windows x64, macOS arm64/x86-64), a systemd unit with an installer, and a
+  non-root Docker image for `linux/amd64` and `linux/arm64`.
+- **CI:** format, clippy with warnings denied, the full test suite, and a Docker
+  job that builds the image, runs it and requires `/healthz` to answer.
+- **Docs:** [README](./README.md), [Pi install guide](./docs/INSTALL-PI.md),
+  [contributing](./CONTRIBUTING.md), [security model](./SECURITY.md), and the
+  phase-2 [webhook contract](./plugins.example/webhook/README.md).
+
+### Fixed
+
+- `PRAGMA journal_mode = WAL` in a migration silently does nothing, because sqlx
+  runs migrations inside a transaction and SQLite refuses to change journal mode
+  there. The pragmas moved to connection setup.
+- All-digit short codes were parsed as numeric primary keys, so a spool whose
+  code was a numeric sticker could never be fetched by code. Resolution now
+  tries the short code first.
+- The Docker image shipped the placeholder `fn main() {}` binary: a plain
+  `cargo build` after `COPY` considered the placeholder fingerprint fresh. The
+  build now runs `cargo clean -p` and asserts the binary is larger than 1 MB.
+- The server handled only Ctrl-C, so `docker stop` and `systemctl stop` killed it
+  without a graceful shutdown. SIGTERM is now handled.
+
+### Known gaps
+
+These are deliberate: v1 was declared feature-complete before the hardware and
+paid integrations could be exercised.
+
+- **Not measured on a real Pi.** RSS and startup time on target hardware are
+  unverified; the static arm64 binary is 6.2 MB.
+- **Camera and NFC are untested on a physical phone.** The server side, deep
+  links and QR generation are tested; the browser code is feature-detected and
+  defensive but has not run on a real device.
+- **Photo recognition has never called the live API.** Response parsing is unit
+  tested, including code-fence handling, but the first real request is untried.
+- **No authentication.** Any device that can reach the port can change
+  everything. See [SECURITY.md](./SECURITY.md).
+- **Voice recognition is untested with a real microphone.** Parsing and
+  answering are covered end to end.
+
+[Unreleased]: https://github.com/CrazyOldWizard/Spoolodex/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/CrazyOldWizard/Spoolodex/releases/tag/v1.0.0
