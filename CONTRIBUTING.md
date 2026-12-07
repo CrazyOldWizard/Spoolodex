@@ -137,7 +137,11 @@ git config core.hooksPath .githooks
 
 That enables [.githooks/pre-push](./.githooks/pre-push), which refuses a push
 that modifies, deletes or renames an existing migration. It is opt-in per
-clone; bypass a false alarm with `git push --no-verify`.
+clone — a fresh clone or a second machine needs the command again — and a false
+alarm can be bypassed with `git push --no-verify`.
+
+See [docs/GOING-PUBLIC.md](./docs/GOING-PUBLIC.md) for enabling real branch
+protection once the repository is public.
 
 ## Adding a vision provider
 

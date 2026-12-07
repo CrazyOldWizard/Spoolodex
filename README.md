@@ -9,6 +9,7 @@ See [PLAN.md](./PLAN.md) for the full design and milestone breakdown.
 
 - [Installing on a Raspberry Pi](./docs/INSTALL-PI.md)
 - [Contributing](./CONTRIBUTING.md) · [Security model](./SECURITY.md) · [Changelog](./CHANGELOG.md)
+- [Before making this repository public](./docs/GOING-PUBLIC.md)
 
 ## Status
 
