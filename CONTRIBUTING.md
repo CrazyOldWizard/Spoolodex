@@ -124,6 +124,21 @@ installations rather than the build:
 If you add a column that search should cover, update the `spools_fts` triggers
 in a new migration and rebuild the index there.
 
+### Optional: block it locally
+
+On GitHub Free, branch protection is not available on private repositories, so
+CI can only *flag* a migration edit — it cannot stop a merge, and it never sees
+a direct push to `main` until after the fact. If you push straight to `main`, a
+pre-push hook is the only thing that stops it beforehand:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+That enables [.githooks/pre-push](./.githooks/pre-push), which refuses a push
+that modifies, deletes or renames an existing migration. It is opt-in per
+clone; bypass a false alarm with `git push --no-verify`.
+
 ## Adding a vision provider
 
 `recognizers::PhotoRecognizer` is the seam. Implement it, then select it in
