@@ -9,6 +9,7 @@ pub const DEFAULT_BUSY_TIMEOUT_SECS: u64 = 5;
 pub const DEFAULT_IMAGE_MAX_PX: u32 = 800;
 pub const DEFAULT_CACHE_DAYS: u64 = 30;
 pub const DEFAULT_VISION_MODEL: &str = "gpt-4o-mini";
+pub const DEFAULT_CATALOG_REFRESH_HOURS: i64 = 24;
 
 /// Runtime configuration.
 ///
@@ -31,6 +32,10 @@ pub struct Config {
     pub lookup_cache_days: u64,
     /// Enable the UPCitemdb / Open Food Facts barcode lookup pipeline.
     pub barcode_lookup: bool,
+    /// Import SpoolmanDB and the Open Filament Database for the add form.
+    pub catalog_sync: bool,
+    /// How stale the cached catalogue may get before it is refreshed.
+    pub catalog_refresh_hours: i64,
     /// Vision provider: `none` or `openai`. Without a key this is forced off.
     pub vision_provider: String,
     pub vision_model: String,
@@ -51,6 +56,8 @@ impl Default for Config {
             image_max_px: DEFAULT_IMAGE_MAX_PX,
             lookup_cache_days: DEFAULT_CACHE_DAYS,
             barcode_lookup: true,
+            catalog_sync: true,
+            catalog_refresh_hours: DEFAULT_CATALOG_REFRESH_HOURS,
             vision_provider: "none".to_string(),
             vision_model: DEFAULT_VISION_MODEL.to_string(),
             openai_api_key: None,
@@ -103,6 +110,14 @@ impl Config {
 
         if let Ok(value) = std::env::var("BARCODE_LOOKUP") {
             config.barcode_lookup = parse_bool(&value);
+        }
+        if let Ok(value) = std::env::var("CATALOG_SYNC") {
+            config.catalog_sync = parse_bool(&value);
+        }
+        if let Ok(value) = std::env::var("CATALOG_REFRESH_HOURS") {
+            if let Ok(hours) = value.trim().parse::<i64>() {
+                config.catalog_refresh_hours = hours.max(1);
+            }
         }
         if let Ok(provider) = std::env::var("VISION_PROVIDER") {
             let provider = provider.trim().to_ascii_lowercase();

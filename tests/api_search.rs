@@ -194,15 +194,23 @@ async fn spools_page_shows_search_results() {
     let (status, body, _) = app.get_raw("/spools?q=prusament").await;
 
     assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Showing matches for"));
+
+    // The brand datalist legitimately lists every known brand, so the filtering
+    // assertion has to look at the results table rather than the whole page.
+    let table = body
+        .split("<table")
+        .nth(1)
+        .and_then(|rest| rest.split("</table>").next())
+        .expect("search results are rendered as a table");
     assert!(
-        body.contains("Prusament Galaxy Black PLA"),
+        table.contains("Prusament Galaxy Black PLA"),
         "match is shown"
     );
     assert!(
-        !body.contains("Overture"),
+        !table.contains("Overture"),
         "non-matching spool is filtered out"
     );
-    assert!(body.contains("Showing matches for"));
 
     app.cleanup().await;
 }

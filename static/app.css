@@ -485,6 +485,56 @@ code {
   font-size: 0.82rem;
 }
 
+/* Colour swatches on the add form */
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.swatch-btn {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border-radius: 0.3rem;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+}
+
+.swatch-btn:hover,
+.swatch-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.swatches input[type="color"] {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  background: none;
+  cursor: pointer;
+}
+
+.inline-form input[type="search"] {
+  flex: 1;
+  min-width: 200px;
+}
+
+.brand-add {
+  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+
+.brand-add summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 /* Photos */
 .photo-block {
   margin: 0.75rem 0;

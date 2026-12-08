@@ -6,6 +6,21 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Filament catalogue.** SpoolmanDB and the Open Filament Database are imported
+  and cached in SQLite, so the add form searches tens of thousands of spools
+  locally instead of calling out per keystroke. Both publish the same
+  Spoolman-compatible JSON, so one importer serves both. `CATALOG_SYNC=off`
+  disables it, `CATALOG_REFRESH_HOURS` sets how stale the cache may get, and
+  `POST /api/catalog/refresh` forces a pull.
+- **Sub-type on spools.** A material can now carry a sub-type such as Matte or
+  Silk. It is title-cased on the way in, included in the spool label, and part of
+  the full-text index so `matte` finds it.
+- **Simpler add form.** Catalogue search, brand suggestions, a material dropdown,
+  colour swatches with an exact-picker escape hatch, and a place to record a
+  brand of your own.
+
 ### Fixed
 
 - **The add form can now store a product barcode.** The `barcode` column was

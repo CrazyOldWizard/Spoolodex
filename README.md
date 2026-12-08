@@ -234,6 +234,8 @@ Precedence: environment variables → `$DATA_DIR/config.toml` → defaults.
 | `TLS_CERT` | —        | PEM certificate chain; enables HTTPS            |
 | `TLS_KEY`  | —        | PEM private key; must be set with `TLS_CERT`    |
 | `BARCODE_LOOKUP` | `on` | `off` disables the UPCitemdb / Open Food Facts pipeline |
+| `CATALOG_SYNC` | `on` | `off` disables the filament catalogue import |
+| `CATALOG_REFRESH_HOURS` | `24` | How stale the cached catalogue may get before a background refresh |
 | `VISION_PROVIDER` | `none` | `none` or `openai`                    |
 | `OPENAI_API_KEY` | —   | Secret, environment-only; required by `VISION_PROVIDER=openai` |
 | `VISION_MODEL` | `gpt-4o-mini` | Any chat model that accepts images |
@@ -246,6 +248,8 @@ busy_timeout_secs = 5
 image_max_px = 800
 lookup_cache_days = 30
 barcode_lookup = true
+catalog_sync = true
+catalog_refresh_hours = 24
 vision_provider = "none"
 # tls_cert = "/etc/spoolodex/cert.pem"
 # tls_key  = "/etc/spoolodex/key.pem"
@@ -379,6 +383,22 @@ scripts/       package.ps1 (build release artifacts)
 docs/          Pi install guide
 plugins.example/ documented phase-2 webhook contract
 ```
+
+## Filament data
+
+The add form can search a filament catalogue imported from two open projects and
+cached in the local database:
+
+- [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) — the catalogue that ships
+  with Spoolman.
+- [Open Filament Database](https://openfilamentdatabase.org) — community-driven,
+  maintained by SimplyPrint, published under the MIT licence.
+
+Both publish the same Spoolman-compatible JSON, so one importer serves both.
+Spoolodex only caches this data locally; it never modifies or redistributes it.
+If a filament is missing or wrong, contributing the correction upstream fixes it
+for every tool that uses these databases. Set `CATALOG_SYNC=off` to run fully
+offline.
 
 ## License
 

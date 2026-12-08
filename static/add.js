@@ -146,6 +146,169 @@
     });
   }
 
+  // ---------- catalogue ----------
+
+  function setSelect(name, value) {
+    var select = field(name);
+    if (!select || select.tagName !== "SELECT" || !value) return;
+    var text = String(value).trim();
+    if (!text) return;
+
+    var exists = Array.prototype.some.call(select.options, function (option) {
+      return option.value.toLowerCase() === text.toLowerCase();
+    });
+    if (!exists) {
+      var option = document.createElement("option");
+      option.value = text;
+      option.textContent = text;
+      select.appendChild(option);
+    }
+    if (!select.value) select.value = text;
+  }
+
+  function applyCatalogHit(hit) {
+    setField("brand", hit.manufacturer);
+    setSelect("material", hit.material);
+    setField("variant", hit.variant);
+    setField("color_name", hit.name);
+    setField("weight_total_g", hit.weight_g);
+
+    var color = document.getElementById("color-hex");
+    if (color && hit.color_hex && /^#[0-9a-f]{6}$/i.test(hit.color_hex)) {
+      color.value = hit.color_hex;
+    }
+
+    show("manual");
+    field("material").focus();
+  }
+
+  function renderCatalog(container, hits) {
+    container.innerHTML = "";
+    hits.forEach(function (hit) {
+      var row = document.createElement("button");
+      row.type = "button";
+      row.className = "result";
+
+      var title = document.createElement("span");
+      title.className = "result-title";
+      if (hit.color_hex) {
+        var swatch = document.createElement("span");
+        swatch.className = "swatch";
+        swatch.style.background = hit.color_hex;
+        title.appendChild(swatch);
+      }
+      title.appendChild(
+        document.createTextNode(
+          [hit.manufacturer, hit.name || hit.material].filter(Boolean).join(" ")
+        )
+      );
+
+      var meta = document.createElement("span");
+      meta.className = "result-meta";
+      var bits = [hit.material];
+      if (hit.variant) bits.push(hit.variant);
+      if (hit.weight_g) bits.push(hit.weight_g + " g");
+      if (hit.diameter_mm) bits.push(hit.diameter_mm + " mm");
+      bits.push(hit.source === "ofd" ? "Open Filament DB" : "SpoolmanDB");
+      meta.textContent = bits.join(" · ");
+
+      row.appendChild(title);
+      row.appendChild(meta);
+      row.addEventListener("click", function () {
+        applyCatalogHit(hit);
+      });
+      container.appendChild(row);
+    });
+  }
+
+  var catalogBtn = document.getElementById("catalog-search");
+  var catalogInput = document.getElementById("catalog-input");
+  if (catalogBtn && catalogInput) {
+    var runCatalog = function () {
+      var query = (catalogInput.value || "").trim();
+      var statusEl = document.getElementById("catalog-status");
+      var results = document.getElementById("catalog-results");
+      results.innerHTML = "";
+      if (!query) return;
+
+      setStatus(statusEl, "Searching…");
+      fetch("/api/catalog/search?q=" + encodeURIComponent(query) + "&limit=25")
+        .then(handleResponse)
+        .then(function (json) {
+          if (!json.count) {
+            setStatus(statusEl, "No matches. Add the spool manually below.");
+            return;
+          }
+          setStatus(statusEl, json.count + " match(es) — pick one to fill the form.");
+          renderCatalog(results, json.results);
+        })
+        .catch(function (err) {
+          setStatus(statusEl, err.message);
+        });
+    };
+
+    catalogBtn.addEventListener("click", runCatalog);
+    catalogInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        runCatalog();
+      }
+    });
+  }
+
+  // ---------- colour swatches ----------
+
+  Array.prototype.forEach.call(
+    document.querySelectorAll(".swatch-btn"),
+    function (button) {
+      button.addEventListener("click", function () {
+        var color = document.getElementById("color-hex");
+        if (color) color.value = button.getAttribute("data-color");
+      });
+    }
+  );
+
+  // ---------- brands ----------
+
+  var brandBtn = document.getElementById("add-brand");
+  if (brandBtn) {
+    brandBtn.addEventListener("click", function () {
+      var input = document.getElementById("new-brand");
+      var statusEl = document.getElementById("brand-status");
+      var name = (input.value || "").trim();
+      if (!name) return;
+
+      fetch("/api/brands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name }),
+      })
+        .then(handleResponse)
+        .then(function (json) {
+          var list = document.getElementById("brand-options");
+          if (list) {
+            var exists = Array.prototype.some.call(list.options, function (option) {
+              return option.value.toLowerCase() === name.toLowerCase();
+            });
+            if (!exists) {
+              var option = document.createElement("option");
+              option.value = name;
+              list.appendChild(option);
+            }
+          }
+          setField("brand", name);
+          setStatus(
+            statusEl,
+            json.created ? "Added " + name : name + " was already listed"
+          );
+          input.value = "";
+        })
+        .catch(function (err) {
+          setStatus(statusEl, err.message);
+        });
+    });
+  }
+
   var photoBtn = document.getElementById("photo-lookup");
   if (photoBtn) {
     photoBtn.addEventListener("click", function () {

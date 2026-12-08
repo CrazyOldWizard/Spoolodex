@@ -23,6 +23,8 @@ pub struct Spool {
     pub short_code: String,
     pub brand: Option<String>,
     pub material: String,
+    /// Sub-type within the material, e.g. "Matte" or "Silk".
+    pub variant: Option<String>,
     pub color_name: Option<String>,
     pub color_hex: Option<String>,
     pub weight_total_g: Option<i64>,
@@ -106,7 +108,7 @@ impl From<&Spool> for SpoolRef {
     }
 }
 
-/// "Prusament Galaxy Black PLA", degrading gracefully as fields are missing.
+/// "Prusament Galaxy Black Matte PLA", degrading gracefully as fields are missing.
 pub fn spool_label(spool: &Spool) -> String {
     let mut parts: Vec<&str> = Vec::new();
     if let Some(brand) = spool.brand.as_deref().filter(|s| !s.is_empty()) {
@@ -115,6 +117,9 @@ pub fn spool_label(spool: &Spool) -> String {
     if let Some(color) = spool.color_name.as_deref().filter(|s| !s.is_empty()) {
         parts.push(color);
     }
+    if let Some(variant) = spool.variant.as_deref().filter(|s| !s.is_empty()) {
+        parts.push(variant);
+    }
     parts.push(&spool.material);
     format!("{} ({})", parts.join(" "), spool.short_code)
 }
@@ -122,6 +127,8 @@ pub fn spool_label(spool: &Spool) -> String {
 #[derive(Debug, Deserialize)]
 pub struct NewSpool {
     pub material: String,
+    #[serde(default)]
+    pub variant: Option<String>,
     #[serde(default)]
     pub short_code: Option<String>,
     #[serde(default)]
@@ -152,6 +159,8 @@ pub struct SpoolUpdate {
     pub brand: Option<String>,
     #[serde(default)]
     pub material: Option<String>,
+    #[serde(default)]
+    pub variant: Option<String>,
     #[serde(default)]
     pub color_name: Option<String>,
     #[serde(default)]

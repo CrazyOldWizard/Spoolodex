@@ -133,13 +133,14 @@ pub async fn insert_spool(
 
     let id = sqlx::query(
         "INSERT INTO spools
-            (short_code, brand, material, color_name, color_hex, weight_total_g,
+            (short_code, brand, material, variant, color_name, color_hex, weight_total_g,
              weight_remaining_g, diameter_mm, barcode, notes, location_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&short_code)
     .bind(clean(&body.brand))
     .bind(material.to_ascii_uppercase())
+    .bind(clean(&body.variant).map(|v| crate::catalog::title_case(&v)))
     .bind(clean(&body.color_name))
     .bind(normalize_hex(body.color_hex.as_deref())?)
     .bind(body.weight_total_g)
@@ -216,6 +217,11 @@ async fn update(
     }
     if let Some(barcode) = clean(&body.barcode) {
         query.push(", barcode = ").push_bind(barcode);
+    }
+    if let Some(variant) = clean(&body.variant) {
+        query
+            .push(", variant = ")
+            .push_bind(crate::catalog::title_case(&variant));
     }
     if let Some(notes) = clean(&body.notes) {
         query.push(", notes = ").push_bind(notes);

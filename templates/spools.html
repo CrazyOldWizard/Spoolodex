@@ -4,7 +4,8 @@
 {% block nav_spools %}active{% endblock %}
 
 {% block content %}
-<section data-vision-enabled="{{ vision_enabled }}" data-barcode-enabled="{{ barcode_enabled }}">
+<section data-vision-enabled="{{ vision_enabled }}" data-barcode-enabled="{{ barcode_enabled }}"
+         data-catalog-enabled="{{ catalog_enabled }}">
   <h1>Spools <span class="count">{{ spools.len() }}</span></h1>
 
   {% if error.is_empty() %}
@@ -34,9 +35,29 @@
     <summary>Add a spool</summary>
 
     <div class="tabs" role="tablist">
-      <button type="button" class="tab active" data-panel="manual" role="tab">Manual</button>
+      <button type="button" class="tab active" data-panel="catalogue" role="tab">Catalogue</button>
+      <button type="button" class="tab" data-panel="manual" role="tab">Manual</button>
       <button type="button" class="tab" data-panel="barcode" role="tab">Barcode</button>
       <button type="button" class="tab" data-panel="photo" role="tab">Photo</button>
+    </div>
+
+    <div class="tab-panel" data-panel="catalogue">
+      {% if catalog_enabled %}
+      <p class="muted small">
+        Search a filament, then pick a match to fill the form below.
+        Data from <a href="https://donkie.github.io/SpoolmanDB/" rel="noopener">SpoolmanDB</a>
+        and <a href="https://openfilamentdatabase.org" rel="noopener">Open Filament Database</a>.
+      </p>
+      <div class="inline-form">
+        <input id="catalog-input" type="search" autocomplete="off"
+               placeholder="e.g. sunlu pla black, prusament petg" />
+        <button type="button" id="catalog-search">Search</button>
+      </div>
+      <p id="catalog-status" class="muted small"></p>
+      <div id="catalog-results" class="results"></div>
+      {% else %}
+      <p class="notice">Catalogue search is switched off (<code>CATALOG_SYNC=off</code>).</p>
+      {% endif %}
     </div>
 
     <div class="tab-panel" data-panel="barcode" hidden>
@@ -79,8 +100,45 @@
       <div id="photo-results" class="results"></div>
     </div>
 
-    <div class="tab-panel" data-panel="manual">
+    <div class="tab-panel" data-panel="manual" hidden>
       <form method="post" action="/spools/new" class="grid-form" id="spool-form">
+        <label>
+          Brand
+          <input name="brand" list="brand-options" autocomplete="off" placeholder="Sunlu" />
+        </label>
+        <label>
+          Material
+          <select name="material" required>
+            <option value="">— choose —</option>
+            {% for material in materials %}
+            <option value="{{ material }}">{{ material }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          Sub-type (optional)
+          <input name="variant" list="variant-options" autocomplete="off" placeholder="Matte, Silk…" />
+        </label>
+        <label>
+          Colour name
+          <input name="color_name" placeholder="Galaxy Black" />
+        </label>
+        <label class="wide">
+          Colour
+          <span class="swatches">
+            {% for color in colors %}
+            <button type="button" class="swatch-btn" data-color="{{ color.hex }}"
+                    style="background: {{ color.hex }}" title="{{ color.name }}"
+                    aria-label="{{ color.name }}"></button>
+            {% endfor %}
+            <input id="color-hex" name="color_hex" type="color" value="#888888"
+                   title="Pick an exact colour" />
+          </span>
+        </label>
+        <label>
+          Spool weight (g)
+          <input name="weight_total_g" type="number" min="0" step="1" placeholder="1000" />
+        </label>
         <label>
           Sticker code (optional)
           <input name="code" placeholder="leave blank for SP-0001, SP-0002…" />
@@ -88,26 +146,6 @@
         <label>
           Product barcode (optional)
           <input name="barcode" placeholder="UPC, EAN, or ASIN" />
-        </label>
-        <label>
-          Material
-          <input name="material" list="materials" required placeholder="PLA" />
-        </label>
-        <label>
-          Brand
-          <input name="brand" placeholder="Prusament" />
-        </label>
-        <label>
-          Colour name
-          <input name="color_name" placeholder="Galaxy Black" />
-        </label>
-        <label>
-          Colour
-          <input name="color_hex" type="color" value="#888888" />
-        </label>
-        <label>
-          Spool weight (g)
-          <input name="weight_total_g" type="number" min="0" step="1" placeholder="1000" />
         </label>
         <label>
           Location
@@ -126,6 +164,15 @@
           <button type="submit">Add spool</button>
         </div>
       </form>
+
+      <details class="brand-add">
+        <summary>Add a brand</summary>
+        <div class="inline-form">
+          <input id="new-brand" autocomplete="off" placeholder="e.g. Filament PM" />
+          <button type="button" id="add-brand">Add brand</button>
+        </div>
+        <p id="brand-status" class="muted small"></p>
+      </details>
     </div>
   </details>
 
@@ -166,9 +213,15 @@
   {% endif %}
 </section>
 
-<datalist id="materials">
-  {% for material in materials %}
-  <option value="{{ material }}"></option>
+<datalist id="brand-options">
+  {% for brand in brands %}
+  <option value="{{ brand }}"></option>
+  {% endfor %}
+</datalist>
+
+<datalist id="variant-options">
+  {% for variant in variants %}
+  <option value="{{ variant }}"></option>
   {% endfor %}
 </datalist>
 {% endblock %}

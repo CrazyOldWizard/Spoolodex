@@ -25,9 +25,14 @@ async fn main() -> Result<()> {
 
     tracing::info!(
         barcode_lookup = config.barcode_lookup,
+        catalog_sync = config.catalog_sync,
         vision = %if config.vision_enabled() { config.vision_provider.as_str() } else { "none" },
         "enrichment configuration"
     );
+
+    if config.catalog_sync {
+        spawn_catalog_refresh(pool.clone(), config.clone());
+    }
 
     let tls_enabled = config.tls().is_some();
     let app = routes::router(
@@ -48,6 +53,37 @@ async fn main() -> Result<()> {
             serve_http(app, addr).await
         }
     }
+}
+
+/// Pull the filament catalogue in the background. Blocking startup on a
+/// multi-megabyte download would leave the Pi unreachable for tens of seconds.
+fn spawn_catalog_refresh(pool: sqlx::SqlitePool, config: config::Config) {
+    tokio::spawn(async move {
+        match spoolodex::catalog::needs_refresh(&pool, config.catalog_refresh_hours).await {
+            Ok(false) => tracing::debug!("catalogue is fresh"),
+            Ok(true) => {
+                let client = reqwest::Client::builder()
+                    .timeout(Duration::from_secs(120))
+                    .user_agent(concat!("Spoolodex/", env!("CARGO_PKG_VERSION")))
+                    .build()
+                    .unwrap_or_default();
+
+                for report in spoolodex::catalog::refresh_all(&pool, &client).await {
+                    match report.imported {
+                        Some(count) => {
+                            tracing::info!(source = %report.source, count, "catalogue refreshed")
+                        }
+                        None => tracing::warn!(
+                            source = %report.source,
+                            error = %report.error.unwrap_or_default(),
+                            "catalogue refresh failed"
+                        ),
+                    }
+                }
+            }
+            Err(error) => tracing::warn!(error = ?error, "catalogue freshness check failed"),
+        }
+    });
 }
 
 async fn serve_http(app: axum::Router, addr: SocketAddr) -> Result<()> {

@@ -18,6 +18,77 @@ use crate::routes::AppState;
 
 const COMMON_MATERIALS: [&str; 8] = ["PLA", "PETG", "ABS", "ASA", "TPU", "PLA+", "Nylon", "PC"];
 
+/// Swatches offered before the user digs out a real colour picker.
+#[derive(Clone, Copy)]
+pub struct ColorChoice {
+    pub name: &'static str,
+    pub hex: &'static str,
+}
+
+const COMMON_COLORS: [ColorChoice; 12] = [
+    ColorChoice {
+        name: "Black",
+        hex: "#1a1a1a",
+    },
+    ColorChoice {
+        name: "White",
+        hex: "#f5f5f5",
+    },
+    ColorChoice {
+        name: "Grey",
+        hex: "#8b8f96",
+    },
+    ColorChoice {
+        name: "Silver",
+        hex: "#c0c4c9",
+    },
+    ColorChoice {
+        name: "Red",
+        hex: "#c62828",
+    },
+    ColorChoice {
+        name: "Orange",
+        hex: "#ef6c00",
+    },
+    ColorChoice {
+        name: "Yellow",
+        hex: "#f9c22e",
+    },
+    ColorChoice {
+        name: "Green",
+        hex: "#2e7d32",
+    },
+    ColorChoice {
+        name: "Blue",
+        hex: "#1565c0",
+    },
+    ColorChoice {
+        name: "Purple",
+        hex: "#6a1b9a",
+    },
+    ColorChoice {
+        name: "Pink",
+        hex: "#ec407a",
+    },
+    ColorChoice {
+        name: "Clear",
+        hex: "#dfe8ef",
+    },
+];
+
+/// Suggestions for the sub-type field. The catalogues rarely populate a
+/// finish, so offer the common ones alongside whatever they do contain.
+const COMMON_VARIANTS: [&str; 8] = [
+    "Matte",
+    "Silk",
+    "Satin",
+    "Glossy",
+    "Translucent",
+    "Marble",
+    "Sparkle",
+    "Wood",
+];
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(index))
@@ -51,11 +122,15 @@ struct ScanPage {
 struct SpoolsPage {
     spools: Vec<SpoolCard>,
     materials: Vec<String>,
+    brands: Vec<String>,
+    variants: Vec<String>,
+    colors: Vec<ColorChoice>,
     locations: Vec<Location>,
     error: String,
     query: String,
     vision_enabled: bool,
     barcode_enabled: bool,
+    catalog_enabled: bool,
 }
 
 #[derive(Template)]
@@ -189,9 +264,26 @@ async fn spools_page(
     let locations = repo::location_map(&state.pool).await?;
 
     let mut materials: Vec<String> = COMMON_MATERIALS.iter().map(|m| m.to_string()).collect();
+    for material in crate::catalog::materials(&state.pool).await? {
+        if !materials.iter().any(|m| m.eq_ignore_ascii_case(&material)) {
+            materials.push(material);
+        }
+    }
     for spool in &spools {
-        if !materials.iter().any(|m| m == &spool.material) {
+        if !materials
+            .iter()
+            .any(|m| m.eq_ignore_ascii_case(&spool.material))
+        {
             materials.push(spool.material.clone());
+        }
+    }
+
+    let brands = crate::catalog::brands(&state.pool).await?;
+
+    let mut variants: Vec<String> = COMMON_VARIANTS.iter().map(|v| v.to_string()).collect();
+    for variant in crate::catalog::variants(&state.pool).await? {
+        if !variants.iter().any(|v| v.eq_ignore_ascii_case(&variant)) {
+            variants.push(variant);
         }
     }
 
@@ -207,11 +299,15 @@ async fn spools_page(
         SpoolsPage {
             spools: cards,
             materials,
+            brands,
+            variants,
+            colors: COMMON_COLORS.to_vec(),
             locations: sorted_locations,
             error: params.error.unwrap_or_default(),
             query: search.unwrap_or_default().to_string(),
             vision_enabled: state.config.vision_enabled(),
             barcode_enabled: state.config.barcode_lookup,
+            catalog_enabled: state.config.catalog_sync,
         }
         .render()?,
     ))
@@ -509,6 +605,8 @@ fn label_without_code(spool: &Spool) -> String {
 pub struct SpoolForm {
     material: String,
     #[serde(default)]
+    variant: Option<String>,
+    #[serde(default)]
     code: Option<String>,
     #[serde(default)]
     barcode: Option<String>,
@@ -569,6 +667,7 @@ fn parse_grams(value: &Option<String>) -> Option<i64> {
 async fn create_spool_form(State(state): State<AppState>, Form(form): Form<SpoolForm>) -> Redirect {
     let body = NewSpool {
         material: form.material,
+        variant: form.variant,
         short_code: form.code,
         brand: form.brand,
         color_name: form.color_name,

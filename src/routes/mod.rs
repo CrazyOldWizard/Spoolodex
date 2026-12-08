@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 
+pub mod catalog;
 pub mod locations;
 pub mod lookup;
 pub mod pages;
@@ -69,6 +70,7 @@ fn api_router() -> Router<AppState> {
     Router::new()
         .merge(spools::router())
         .merge(locations::router())
+        .merge(catalog::router())
         .merge(scan::router())
         .merge(lookup::router())
         .merge(query::router())
