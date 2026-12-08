@@ -158,6 +158,25 @@ async fn a_spool_keeps_its_subtype_and_becomes_searchable() {
 }
 
 #[tokio::test]
+async fn the_manual_form_is_reachable_without_javascript() {
+    let app = TestApp::new().await;
+    app.spool("PLA", "Red").await;
+
+    let (status, body, _) = app.get_raw("/spools").await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Tabs are a JS nicety. The form itself must be in the raw document, or a
+    // browser without JavaScript could never add a spool.
+    assert!(
+        !body.contains("data-panel=\"manual\" hidden"),
+        "the manual panel must not be hidden before JS runs"
+    );
+    assert!(body.contains("action=\"/spools/new\""));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn the_add_form_offers_catalogue_and_swatches() {
     let app = TestApp::new().await;
     seed(&app).await;

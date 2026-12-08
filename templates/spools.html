@@ -35,14 +35,16 @@
     <summary>Add a spool</summary>
 
     <div class="tabs" role="tablist">
+      {% if catalog_enabled %}
       <button type="button" class="tab active" data-panel="catalogue" role="tab">Catalogue</button>
-      <button type="button" class="tab" data-panel="manual" role="tab">Manual</button>
+      {% endif %}
+      <button type="button" class="tab{% if !catalog_enabled %} active{% endif %}" data-panel="manual" role="tab">Manual</button>
       <button type="button" class="tab" data-panel="barcode" role="tab">Barcode</button>
       <button type="button" class="tab" data-panel="photo" role="tab">Photo</button>
     </div>
 
+    {% if catalog_enabled %}
     <div class="tab-panel" data-panel="catalogue">
-      {% if catalog_enabled %}
       <p class="muted small">
         Search a filament, then pick a match to fill the form below.
         Data from <a href="https://donkie.github.io/SpoolmanDB/" rel="noopener">SpoolmanDB</a>
@@ -55,10 +57,8 @@
       </div>
       <p id="catalog-status" class="muted small"></p>
       <div id="catalog-results" class="results"></div>
-      {% else %}
-      <p class="notice">Catalogue search is switched off (<code>CATALOG_SYNC=off</code>).</p>
-      {% endif %}
     </div>
+    {% endif %}
 
     <div class="tab-panel" data-panel="barcode" hidden>
       {% if barcode_enabled %}
@@ -100,7 +100,7 @@
       <div id="photo-results" class="results"></div>
     </div>
 
-    <div class="tab-panel" data-panel="manual" hidden>
+    <div class="tab-panel" data-panel="manual">
       <form method="post" action="/spools/new" class="grid-form" id="spool-form">
         <label>
           Brand

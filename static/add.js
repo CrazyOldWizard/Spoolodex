@@ -27,6 +27,10 @@
     });
   });
 
+  // The manual panel is rendered visible so the form still works without
+  // JavaScript; collapse to the active tab as soon as we know JS is running.
+  if (tabs.length) show(tabs[0].getAttribute("data-panel"));
+
   function field(name) {
     return form.querySelector('[name="' + name + '"]');
   }
