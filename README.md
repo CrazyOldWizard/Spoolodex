@@ -321,7 +321,7 @@ The short version, from Windows:
 .\scripts\package.ps1 -Target linux-arm64   # -> dist\spoolodex-<version>-aarch64-...-musl.tar.gz
 scp dist\*.tar.gz pi@<pi>:/tmp/
 ssh pi@<pi>
-#   tar -xzf /tmp/spoolodex-*.tar.gz -C /tmp && cd /tmp/spoolodex-* && sudo ./install.sh
+#   tar -xzf /tmp/spoolodex-*.tar.gz -C /tmp && cd /tmp/spoolodex-* && sudo bash ./install.sh
 ```
 
 `.\scripts\package.ps1 -Target all` builds linux-arm64, linux-amd64 and

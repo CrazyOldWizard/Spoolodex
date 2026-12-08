@@ -66,8 +66,12 @@ tar -xzf /tmp/spoolodex-0.1.0-aarch64-unknown-linux-musl.tar.gz -C /tmp
 
 ```bash
 cd /tmp/spoolodex-0.1.0-aarch64-unknown-linux-musl
-sudo ./install.sh
+sudo bash ./install.sh
 ```
+
+Use `bash` explicitly: a tarball built on Windows records mode 0644, so the
+script arrives without its executable bit and `sudo ./install.sh` reports
+"command not found".
 
 That creates a `spoolodex` system user, installs the binary to
 `/usr/local/bin/spoolodex`, puts data in `/srv/spoolodex/data`, and enables the
@@ -203,7 +207,7 @@ job doing the above nightly is plenty for a hobby setup.
 
 ## Updating
 
-**Path A:** copy a new tarball over and run `sudo ./install.sh` again — it
+**Path A:** copy a new tarball over and run `sudo bash ./install.sh` again — it
 replaces the binary and restarts. Your data is untouched.
 
 **Path B:** `docker compose pull && docker compose up -d`.

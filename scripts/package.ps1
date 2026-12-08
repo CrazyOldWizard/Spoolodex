@@ -81,7 +81,9 @@ function Build-Target {
         Copy-Item (Join-Path $root 'deploy\install.sh') $stage
         Copy-Item (Join-Path $root 'docs') (Join-Path $stage 'docs') -Recurse
 
-        # Anything that runs on Linux must not carry CRLF.
+        # Anything that runs on Linux must not carry CRLF. The executable bit
+        # cannot be set from Windows, so the docs invoke this as
+        # `sudo bash ./install.sh` rather than `./install.sh`.
         $path = Join-Path $stage 'install.sh'
         $text = [System.IO.File]::ReadAllText($path) -replace "`r`n", "`n"
         [System.IO.File]::WriteAllText($path, $text)

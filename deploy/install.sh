@@ -1,7 +1,10 @@
 #!/bin/sh
 # Install Spoolodex from this directory on a Debian / Raspberry Pi OS system.
 #
-#   sudo ./install.sh
+#   sudo bash ./install.sh
+#
+# Run it with `bash` rather than `./install.sh`: a tarball produced on Windows
+# records mode 0644, so the script arrives without its executable bit.
 #
 # Expects `spoolodex` and `spoolodex.service` to sit next to this script.
 set -eu
@@ -11,7 +14,7 @@ DATA_ROOT=/srv/spoolodex
 UNIT=/etc/systemd/system/spoolodex.service
 
 if [ "$(id -u)" -ne 0 ]; then
-    echo "Run this with sudo: sudo ./install.sh" >&2
+    echo "Run this with sudo: sudo bash ./install.sh" >&2
     exit 1
 fi
 
