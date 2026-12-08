@@ -127,7 +127,9 @@ async fn scan(
     State(state): State<AppState>,
     Json(body): Json<ScanRequest>,
 ) -> AppResult<Json<ScanResponse>> {
-    let code = body.code.trim();
+    // A phone camera pointed at one of our printed labels reports the whole
+    // deep link, so strip it back to the bare code before matching.
+    let code = crate::scan_code::normalize(&body.code);
 
     if code.is_empty() {
         return Ok(Json(ScanResponse {
@@ -138,7 +140,7 @@ async fn scan(
     }
 
     // 1. Is it a spool? Hold it and wait for a bin.
-    if let Some(spool) = repo::find_spool_for_scan(&state.pool, code).await? {
+    if let Some(spool) = repo::find_spool_for_scan(&state.pool, &code).await? {
         let session_id = open_session(&state, body.session_id.as_deref(), spool.id).await?;
         let location = match spool.location_id {
             Some(id) => repo::location_map(&state.pool).await?.get(&id).cloned(),
@@ -165,7 +167,7 @@ async fn scan(
     }
 
     // 2. Is it a location? Move the held spool into it.
-    if let Ok(target) = repo::find_location(&state.pool, code).await {
+    if let Ok(target) = repo::find_location(&state.pool, &code).await {
         let session = match body.session_id.as_deref() {
             Some(id) => live_session(&state, id).await?,
             None => None,

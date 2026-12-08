@@ -117,8 +117,20 @@
       var code = (input.value || "").trim();
       if (!code) return;
 
-      setStatus(statusEl, "Looking up…");
+      // Keep whatever was scanned: the code is the useful part, the lookup is a
+      // bonus. Only numeric UPC/EAN codes can be looked up at all.
+      setField("barcode", code);
       results.innerHTML = "";
+
+      if (!/^[0-9]{8,14}$/.test(code)) {
+        setStatus(
+          statusEl,
+          "Saved to the spool. Only 8–14 digit UPC/EAN codes can be looked up."
+        );
+        return;
+      }
+
+      setStatus(statusEl, "Looking up…");
 
       fetch("/api/lookup/barcode/" + encodeURIComponent(code))
         .then(handleResponse)
@@ -126,8 +138,6 @@
           setStatus(statusEl, json.message || "");
           if (json.candidates && json.candidates.length) {
             renderResults(results, json.candidates);
-            // Adopt the scanned barcode as the sticker code if the field is free.
-            setField("code", code);
           }
         })
         .catch(function (err) {

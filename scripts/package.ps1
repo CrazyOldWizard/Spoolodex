@@ -22,6 +22,23 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Push-Location $root
 
+# sqlx fingerprints every migration by its raw bytes, so a CRLF copy of the same
+# file yields a binary that refuses to start against a database migrated by an LF
+# build ("migration 1 was previously applied but has been modified"). That fails
+# only after deployment, so check before building.
+function Assert-MigrationsUseLf {
+    $bad = @()
+    Get-ChildItem -Path (Join-Path $root 'migrations') -Filter '*.sql' -File | ForEach-Object {
+        $bytes = [System.IO.File]::ReadAllBytes($_.FullName)
+        for ($i = 1; $i -lt $bytes.Length; $i++) {
+            if ($bytes[$i] -eq 10 -and $bytes[$i - 1] -eq 13) { $bad += $_.Name; break }
+        }
+    }
+    if ($bad.Count -gt 0) {
+        throw ('CRLF line endings in {0}. Migration bytes are part of the schema fingerprint; convert with "git add --renormalize ." and rebuild.' -f ($bad -join ', '))
+    }
+}
+
 $matrix = [ordered]@{
     'linux-arm64'   = @{ Rust = 'aarch64-unknown-linux-musl'; Deploy = $true }
     'linux-armv7'   = @{ Rust = 'armv7-unknown-linux-musleabihf'; Deploy = $true }
@@ -110,6 +127,7 @@ function Build-Target {
 }
 
 try {
+    Assert-MigrationsUseLf
     $targets = if ($Target -eq 'all') { $matrix.Keys } else { @($Target) }
     $built = @()
     foreach ($name in $targets) {

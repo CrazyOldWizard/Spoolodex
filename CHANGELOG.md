@@ -6,7 +6,21 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **The add form can now store a product barcode.** The `barcode` column was
+  matched by the scan loop and by search, but `create_spool_form` hardcoded
+  `barcode: None`, so the browser could never write one. There is now a
+  *Product barcode* field, and a successful barcode lookup keeps the code on the
+  spool. Barcode matching is case-insensitive, so alphanumeric codes such as
+  Amazon ASINs work.
+- **The in-app camera can read Spoolodex's own QR labels.** Labels encode a deep
+  link, so the camera reported `https://…/scan/SP-0001` and matching failed with
+  `Nothing matches 'https://…'`. Scanned text is now reduced to the bare code
+  before lookup, for spools and for bins.
+- **Placeholder strings no longer count as recognition results.** Providers
+  return words such as `N/A` or `unknown` instead of omitting a field, which kept
+  otherwise-empty candidates visible. Those values are dropped while cleaning.
 
 ## [1.0.0] — unreleased
 

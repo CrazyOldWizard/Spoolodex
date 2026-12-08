@@ -81,6 +81,43 @@ async fn spool_detail_shows_fields_tags_and_history() {
 }
 
 #[tokio::test]
+async fn add_form_stores_the_product_barcode() {
+    let app = TestApp::new().await;
+
+    let status = app
+        .post_form(
+            "/spools/new",
+            &[
+                ("material", "PLA"),
+                ("brand", "Insignia"),
+                ("barcode", "600603327544"),
+            ],
+        )
+        .await;
+    assert!(
+        status.is_redirection(),
+        "form posts redirect back: {status}"
+    );
+
+    let (status, detail, _) = app.get_raw("/spools/SP-0001").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        detail.contains("600603327544"),
+        "the barcode submitted by the form must be stored and shown"
+    );
+
+    // Stored barcodes are an alias, so scanning the box now finds the spool.
+    let (status, body) = app
+        .post("/api/scan", serde_json::json!({ "code": "600603327544" }))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "awaiting_bin");
+    assert_eq!(body["spool"]["short_code"], "SP-0001");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn spool_detail_404s_for_unknown_code() {
     let app = TestApp::new().await;
 

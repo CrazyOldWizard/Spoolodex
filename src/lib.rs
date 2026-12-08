@@ -11,6 +11,7 @@ pub mod models;
 pub mod recognizers;
 pub mod repo;
 pub mod routes;
+pub mod scan_code;
 pub mod search;
 pub mod voice;
 

@@ -97,6 +97,40 @@ async fn scan_matches_manufacturer_barcode() {
 }
 
 #[tokio::test]
+async fn scan_accepts_our_own_qr_deep_link() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Blue").await;
+    let bin = app.location("Bin C3", "bin").await;
+
+    // The in-app camera reports whatever the label encodes: a full deep link.
+    let label = format!("https://spoolodex.test/scan/{spool}");
+    let (status, body) = app
+        .post("/api/scan", serde_json::json!({ "code": label }))
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["action"], "awaiting_bin",
+        "label must resolve to a spool"
+    );
+    assert_eq!(body["spool"]["short_code"], spool);
+    let session = body["session_id"].as_str().expect("session id").to_string();
+
+    let bin_label = format!("https://spoolodex.test/scan/{bin}?from=qr");
+    let (_, body) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": bin_label, "session_id": session }),
+        )
+        .await;
+
+    assert_eq!(body["action"], "moved");
+    assert_eq!(body["to"]["short_code"], bin);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn open_session_survives_a_page_refresh() {
     let app = TestApp::new().await;
     let spool = app.spool("ASA", "Grey").await;

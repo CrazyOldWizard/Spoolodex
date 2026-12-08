@@ -42,12 +42,14 @@
     <div class="tab-panel" data-panel="barcode" hidden>
       {% if barcode_enabled %}
       <p class="muted small">
-        Scan the spool's retail barcode (UPC/EAN) — usually on the box, not the spool.
-        Most filament has no retail barcode, so photo or manual is often faster.
+        Scan the spool's retail barcode (UPC/EAN) or paste an Amazon ASIN — usually
+        on the box, not the spool. The code is kept on the spool, so scanning the
+        same box later finds it. Only numeric UPC/EAN codes can be looked up;
+        most filament has no retail entry, so photo or manual is often faster.
       </p>
       <div class="inline-form">
-        <input id="barcode-input" type="text" inputmode="numeric" autocomplete="off"
-               placeholder="e.g. 8594174720014" />
+        <input id="barcode-input" type="text" autocomplete="off"
+               placeholder="UPC, EAN, or ASIN" />
         <button type="button" id="barcode-lookup">Look up</button>
       </div>
       {% else %}
@@ -81,7 +83,11 @@
       <form method="post" action="/spools/new" class="grid-form" id="spool-form">
         <label>
           Sticker code (optional)
-          <input name="code" placeholder="scan a sticker to adopt its barcode" />
+          <input name="code" placeholder="leave blank for SP-0001, SP-0002…" />
+        </label>
+        <label>
+          Product barcode (optional)
+          <input name="barcode" placeholder="UPC, EAN, or ASIN" />
         </label>
         <label>
           Material

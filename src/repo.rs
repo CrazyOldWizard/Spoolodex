@@ -55,15 +55,19 @@ pub async fn find_spool(pool: &SqlitePool, id_or_code: &str) -> AppResult<Spool>
 }
 
 /// Spool by short code, falling back to the manufacturer barcode.
+///
+/// Scanned text can be one of our own QR deep links, so it is normalised to a
+/// bare code first. Barcodes may be alphanumeric (Amazon ASINs), so both
+/// columns compare case-insensitively.
 pub async fn find_spool_for_scan(pool: &SqlitePool, code: &str) -> AppResult<Option<Spool>> {
-    let key = code.trim();
+    let key = crate::scan_code::normalize(code);
     if key.is_empty() {
         return Ok(None);
     }
 
     let by_code =
         sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE short_code = ? COLLATE NOCASE")
-            .bind(key)
+            .bind(key.as_str())
             .fetch_optional(pool)
             .await?;
     if by_code.is_some() {
@@ -71,26 +75,26 @@ pub async fn find_spool_for_scan(pool: &SqlitePool, code: &str) -> AppResult<Opt
     }
 
     Ok(
-        sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE barcode = ?")
-            .bind(key)
+        sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE barcode = ? COLLATE NOCASE")
+            .bind(key.as_str())
             .fetch_optional(pool)
             .await?,
     )
 }
 
 pub async fn find_location(pool: &SqlitePool, id_or_code: &str) -> AppResult<Location> {
-    let key = id_or_code.trim();
+    let key = crate::scan_code::normalize(id_or_code);
 
     if let Some(location) =
         sqlx::query_as::<_, Location>("SELECT * FROM locations WHERE short_code = ? COLLATE NOCASE")
-            .bind(key)
+            .bind(key.as_str())
             .fetch_optional(pool)
             .await?
     {
         return Ok(location);
     }
 
-    if let Some(id) = parse_id(key) {
+    if let Some(id) = parse_id(&key) {
         if let Some(location) =
             sqlx::query_as::<_, Location>("SELECT * FROM locations WHERE id = ?")
                 .bind(id)

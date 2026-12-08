@@ -49,7 +49,7 @@ impl Suggestion {
         fn tidy(value: Option<String>) -> Option<String> {
             value
                 .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
+                .filter(|v| !v.is_empty() && !is_placeholder(v))
         }
         self.brand = tidy(self.brand);
         self.material = tidy(self.material).map(|m| m.to_ascii_uppercase());
@@ -59,6 +59,15 @@ impl Suggestion {
         self.image_url = tidy(self.image_url);
         self
     }
+}
+
+/// Providers fill gaps with words rather than omitting the field. Leaving those
+/// in would let a candidate look useful when it carries nothing real.
+fn is_placeholder(value: &str) -> bool {
+    matches!(
+        value.to_ascii_lowercase().as_str(),
+        "n/a" | "na" | "none" | "null" | "unknown" | "not available" | "-" | "--"
+    )
 }
 
 pub struct PhotoInput {
@@ -125,4 +134,47 @@ pub fn normalize_barcode(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     let all_digits = !trimmed.is_empty() && trimmed.chars().all(|c| c.is_ascii_digit());
     (all_digits && (8..=14).contains(&trimmed.len())).then(|| trimmed.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Suggestion;
+
+    #[test]
+    fn placeholder_values_are_dropped() {
+        let cleaned = Suggestion {
+            source: "upcitemdb".to_string(),
+            brand: Some("N/A".to_string()),
+            color_name: Some("   ".to_string()),
+            name: Some("unknown".to_string()),
+            ..Default::default()
+        }
+        .clean();
+
+        assert!(
+            cleaned.brand.is_none(),
+            "placeholder brand must not survive"
+        );
+        assert!(cleaned.color_name.is_none(), "blank values are dropped");
+        assert!(cleaned.name.is_none(), "placeholder name must not survive");
+        assert!(
+            !cleaned.is_useful(),
+            "a candidate holding only placeholders is not worth showing"
+        );
+    }
+
+    #[test]
+    fn real_values_survive_cleaning() {
+        let cleaned = Suggestion {
+            source: "open-food-facts".to_string(),
+            brand: Some(" Sunlu ".to_string()),
+            material: Some("pla".to_string()),
+            ..Default::default()
+        }
+        .clean();
+
+        assert_eq!(cleaned.brand.as_deref(), Some("Sunlu"));
+        assert_eq!(cleaned.material.as_deref(), Some("PLA"));
+        assert!(cleaned.is_useful());
+    }
 }

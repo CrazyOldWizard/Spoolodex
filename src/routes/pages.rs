@@ -511,6 +511,8 @@ pub struct SpoolForm {
     #[serde(default)]
     code: Option<String>,
     #[serde(default)]
+    barcode: Option<String>,
+    #[serde(default)]
     brand: Option<String>,
     #[serde(default)]
     color_name: Option<String>,
@@ -574,7 +576,7 @@ async fn create_spool_form(State(state): State<AppState>, Form(form): Form<Spool
         weight_total_g: parse_grams(&form.weight_total_g),
         weight_remaining_g: parse_grams(&form.weight_total_g),
         diameter_mm: None,
-        barcode: None,
+        barcode: form.barcode,
         notes: form.notes,
         location: form.location,
     };
