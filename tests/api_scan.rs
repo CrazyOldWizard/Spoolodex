@@ -220,6 +220,54 @@ async fn last_scan_reports_the_latest_result_from_any_source() {
 }
 
 #[tokio::test]
+async fn an_unknown_spool_code_offers_to_create_a_spool() {
+    let app = TestApp::new().await;
+
+    let (status, body) = app
+        .post("/api/scan", serde_json::json!({ "code": "SPOOL-0042" }))
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "unknown");
+    assert_eq!(body["suggest"]["target"], "spool");
+    assert_eq!(body["suggest"]["code"], "SPOOL-0042");
+    assert!(body["suggest"]["kind"].is_null(), "a spool has no kind");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_unknown_bin_code_offers_to_create_a_location() {
+    let app = TestApp::new().await;
+
+    let (_, body) = app
+        .post("/api/scan", serde_json::json!({ "code": "BIN-07" }))
+        .await;
+
+    assert_eq!(body["action"], "unknown");
+    assert_eq!(body["suggest"]["target"], "location");
+    assert_eq!(body["suggest"]["kind"], "bin");
+    assert_eq!(body["suggest"]["code"], "BIN-07");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_successful_scan_carries_no_creation_suggestion() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Grey").await;
+
+    let (_, body) = app
+        .post("/api/scan", serde_json::json!({ "code": spool }))
+        .await;
+
+    assert_eq!(body["action"], "awaiting_bin");
+    assert!(body["suggest"].is_null(), "nothing to create");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn open_session_survives_a_page_refresh() {
     let app = TestApp::new().await;
     let spool = app.spool("ASA", "Grey").await;

@@ -1,16 +1,21 @@
-// Add-spool helpers: tab switching and prefilling the manual form from a
-// barcode lookup or a photo recognition result.
+// Add-spool and edit-spool helpers: tab switching, then prefilling the form
+// from a catalogue hit, a barcode lookup, or a photo recognition result.
+//
+// The two forms share field names, so one implementation serves both. Everything
+// is scoped to the form's own `.spool-editor` container so the two never
+// interfere.
 (function () {
   "use strict";
 
-  var section = document.querySelector("section[data-vision-enabled]");
-  if (!section) return;
-
-  var form = document.getElementById("spool-form");
+  var form =
+    document.getElementById("spool-form") || document.getElementById("edit-spool");
   if (!form) return;
 
-  var tabs = Array.prototype.slice.call(document.querySelectorAll(".tab"));
-  var panels = Array.prototype.slice.call(document.querySelectorAll(".tab-panel"));
+  var editor = form.closest(".spool-editor") || document;
+  var isEdit = form.id === "edit-spool";
+
+  var tabs = Array.prototype.slice.call(editor.querySelectorAll(".tab"));
+  var panels = Array.prototype.slice.call(editor.querySelectorAll(".tab-panel"));
 
   function show(name) {
     tabs.forEach(function (tab) {
@@ -29,7 +34,10 @@
 
   // The manual panel is rendered visible so the form still works without
   // JavaScript; collapse to the active tab as soon as we know JS is running.
-  if (tabs.length) show(tabs[0].getAttribute("data-panel"));
+  // Editing starts on the prefilled manual panel; adding starts on catalogue.
+  if (tabs.length) {
+    show(isEdit ? "manual" : tabs[0].getAttribute("data-panel"));
+  }
 
   function field(name) {
     return form.querySelector('[name="' + name + '"]');
@@ -259,18 +267,6 @@
       }
     });
   }
-
-  // ---------- colour swatches ----------
-
-  Array.prototype.forEach.call(
-    document.querySelectorAll(".swatch-btn"),
-    function (button) {
-      button.addEventListener("click", function () {
-        var color = document.getElementById("color-hex");
-        if (color) color.value = button.getAttribute("data-color");
-      });
-    }
-  );
 
   // ---------- brands ----------
 

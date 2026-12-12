@@ -12,7 +12,7 @@
   <p class="error">{{ error }}</p>
   {% endif %}
 
-  <details class="card" {% if nodes.is_empty() %}open{% endif %}>
+  <details class="card" id="add-location" {% if nodes.is_empty() || !code.is_empty() %}open{% endif %}>
     <summary>Add a location</summary>
     <form method="post" action="/locations/new" class="grid-form">
       <label>
@@ -23,13 +23,13 @@
         Kind
         <select name="kind">
           {% for kind in kinds %}
-          <option value="{{ kind }}">{{ kind }}</option>
+          <option value="{{ kind.name }}" {% if kind.selected %}selected{% endif %}>{{ kind.name }}</option>
           {% endfor %}
         </select>
       </label>
       <label>
         Code (optional)
-        <input name="short_code" placeholder="auto: BIN-0001" />
+        <input name="short_code" value="{{ code }}" placeholder="auto: BIN-0001" />
       </label>
       <label>
         Parent (optional)

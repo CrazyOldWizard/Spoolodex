@@ -7,6 +7,11 @@
 <section>
   <p class="crumb"><a href="/spools">← All spools</a></p>
 
+  {% if error.is_empty() %}
+  {% else %}
+  <p class="error">{{ error }}</p>
+  {% endif %}
+
   <h1>
     <span class="swatch swatch-lg" style="background: {{ color_hex }}"></span>
     {{ label }}
@@ -50,6 +55,148 @@
     <dt>Updated</dt>
     <dd class="muted">{{ updated_at }}</dd>
   </dl>
+
+  <div class="card">
+    <h2>Edit this spool</h2>
+
+    <div class="spool-editor" data-vision-enabled="{{ vision_enabled }}"
+         data-barcode-enabled="{{ barcode_enabled }}"
+         data-catalog-enabled="{{ catalog_enabled }}">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab" data-panel="catalogue" role="tab">Catalogue</button>
+        <button type="button" class="tab" data-panel="barcode" role="tab">Barcode</button>
+        <button type="button" class="tab" data-panel="photo" role="tab">Photo</button>
+        <button type="button" class="tab active" data-panel="manual" role="tab">Manual</button>
+      </div>
+
+      {% if catalog_enabled %}
+      <div class="tab-panel" data-panel="catalogue" hidden>
+        <p class="muted small">
+          Search a filament, then pick a match to replace the details below.
+          Data from <a href="https://donkie.github.io/SpoolmanDB/" rel="noopener">SpoolmanDB</a>
+          and <a href="https://openfilamentdatabase.org" rel="noopener">Open Filament Database</a>.
+        </p>
+        <div class="inline-form">
+          <input id="catalog-input" type="search" autocomplete="off"
+                 placeholder="e.g. sunlu pla black, prusament petg" />
+          <button type="button" id="catalog-search">Search</button>
+        </div>
+        <p id="catalog-status" class="muted small"></p>
+        <div id="catalog-results" class="results"></div>
+      </div>
+      {% endif %}
+
+      <div class="tab-panel" data-panel="barcode" hidden>
+        {% if barcode_enabled %}
+        <p class="muted small">
+          Scan or paste the spool's retail barcode (UPC/EAN) or an Amazon ASIN.
+          The code is kept on the spool, so scanning the box later finds it.
+        </p>
+        <div class="inline-form">
+          <input id="barcode-input" type="text" autocomplete="off"
+                 placeholder="UPC, EAN, or ASIN" />
+          <button type="button" id="barcode-lookup">Look up</button>
+        </div>
+        {% else %}
+        <p class="notice">Barcode lookup is switched off (<code>BARCODE_LOOKUP=off</code>).</p>
+        {% endif %}
+        <p id="barcode-status" class="muted small"></p>
+        <div id="barcode-results" class="results"></div>
+      </div>
+
+      <div class="tab-panel" data-panel="photo" hidden>
+        {% if vision_enabled %}
+        <p class="muted small">
+          Photograph the spool, its label, or the box to read the details from it.
+        </p>
+        <div class="inline-form">
+          <input id="photo-input" type="file" accept="image/*" capture="environment" />
+          <button type="button" id="photo-lookup">Recognise</button>
+        </div>
+        {% else %}
+        <p class="notice">
+          Photo recognition is not configured. Set <code>VISION_PROVIDER=openai</code>
+          and <code>OPENAI_API_KEY</code> to enable it.
+        </p>
+        {% endif %}
+        <p id="photo-status" class="muted small"></p>
+        <div id="photo-results" class="results"></div>
+      </div>
+
+      <div class="tab-panel" data-panel="manual">
+    <form method="post" action="/spools/{{ short_code }}/edit" class="grid-form" id="edit-spool">
+      <label>
+        Brand
+        <input name="brand" value="{{ brand }}" placeholder="Sunlu" />
+      </label>
+      <label>
+        Material
+        <input name="material" value="{{ material }}" required placeholder="PLA" />
+      </label>
+      <label>
+        Sub-type
+        <input name="variant" value="{{ variant }}" placeholder="Matte" />
+      </label>
+      <label>
+        Colour name
+        <input name="color_name" value="{{ color_name }}" placeholder="Galaxy Black" />
+      </label>
+      <label class="wide">
+        Colour
+        <span class="swatches">
+          {% for color in colors %}
+          <button type="button" class="swatch-btn" data-color="{{ color.hex }}"
+                  style="background: {{ color.hex }}" title="{{ color.name }}"
+                  aria-label="{{ color.name }}"></button>
+          {% endfor %}
+          <input id="edit-color-hex" name="color_hex" type="color" value="{{ color_hex }}"
+                 title="Pick an exact colour" />
+        </span>
+      </label>
+      <label>
+        Spool weight (g)
+        <input name="weight_total_g" type="number" min="0" step="1" value="{{ weight_total_g }}"
+               placeholder="1000" />
+      </label>
+      <label>
+        Remaining (g)
+        <input name="weight_remaining_g" type="number" min="0" step="1" value="{{ weight_remaining_g }}"
+               placeholder="1000" />
+      </label>
+      <label>
+        Diameter (mm)
+        <input name="diameter_mm" type="number" min="0" step="0.01" value="{{ diameter_mm }}"
+               placeholder="1.75" />
+      </label>
+      <label>
+        Product barcode
+        <input name="barcode" value="{{ barcode }}" placeholder="UPC, EAN, or ASIN" />
+      </label>
+      <label>
+        Location
+        <select name="location">
+          <option value="">— unassigned —</option>
+          {% for option in location_options %}
+          <option value="{{ option.code }}" {% if option.selected %}selected{% endif %}>{{ option.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="wide">
+        Notes
+        <input name="notes" value="{{ notes }}" placeholder="Dried 8h @ 55C" />
+      </label>
+      <div class="wide">
+        <button type="submit">Save changes</button>
+      </div>
+    </form>
+      </div>
+    </div>
+
+    <p class="muted small">
+      The sticker code <code>{{ short_code }}</code> is fixed — printed labels
+      already point at it.
+    </p>
+  </div>
 
   <div class="card">
     <h2>Photo</h2>
@@ -130,4 +277,6 @@
 
 {% block scripts %}
 <script src="/static/nfc.js"></script>
+<script src="/static/swatches.js"></script>
+<script src="/static/add.js"></script>
 {% endblock %}

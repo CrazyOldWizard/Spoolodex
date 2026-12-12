@@ -54,6 +54,34 @@
     }
     detailEl.textContent = detail;
 
+    // An unknown code is almost always a label waiting for its record, so offer
+    // to create it with the exact code that was scanned.
+    var createEl = document.getElementById("scan-create");
+    if (createEl) {
+      createEl.innerHTML = "";
+      var suggestion = action === "unknown" ? result.suggest : null;
+      if (suggestion && suggestion.code) {
+        var link = document.createElement("a");
+        link.className = "button";
+        link.textContent =
+          suggestion.target === "spool"
+            ? "Create spool " + suggestion.code
+            : "Create " + (suggestion.kind || "location") + " " + suggestion.code;
+        link.href =
+          suggestion.target === "spool"
+            ? "/spools?code=" + encodeURIComponent(suggestion.code) + "#add-spool"
+            : "/locations?code=" +
+              encodeURIComponent(suggestion.code) +
+              "&kind=" +
+              encodeURIComponent(suggestion.kind || "other") +
+              "#add-location";
+        createEl.appendChild(link);
+        createEl.hidden = false;
+      } else {
+        createEl.hidden = true;
+      }
+    }
+
     // A scan made on another device must not take over this browser's session.
     if (!options || options.adopt !== false) setSession(result.session_id);
 
@@ -68,6 +96,11 @@
     status.className = "status status-idle";
     messageEl.textContent = "Ready to scan";
     detailEl.textContent = "";
+    var createEl = document.getElementById("scan-create");
+    if (createEl) {
+      createEl.innerHTML = "";
+      createEl.hidden = true;
+    }
     focusInput();
   }
 

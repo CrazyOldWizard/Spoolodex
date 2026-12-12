@@ -58,6 +58,16 @@ pub enum ScanAction {
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
+pub struct ScanSuggestion {
+    /// `spool` or `location`.
+    pub target: String,
+    /// Location kind, when the target is a location.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    pub code: String,
+}
+
+#[derive(Debug, Default, Clone, Serialize)]
 pub struct ScanResponse {
     pub action: ScanAction,
     /// Monotonic id so a reader knows whether this is a scan it has already seen.
@@ -70,6 +80,9 @@ pub struct ScanResponse {
     pub from: Option<LocationRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<LocationRef>,
+    /// Absent fields are omitted from the JSON, so a successful scan stays small.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggest: Option<ScanSuggestion>,
     pub message: String,
 }
 
@@ -183,6 +196,7 @@ async fn apply_scan(state: &AppState, body: ScanRequest) -> AppResult<ScanRespon
             spool: Some(SpoolRef::from(&spool)),
             from: location.as_ref().map(LocationRef::from),
             to: None,
+            suggest: None,
             message,
         });
     }
@@ -250,13 +264,28 @@ async fn apply_scan(state: &AppState, body: ScanRequest) -> AppResult<ScanRespon
                 target.short_code
             ),
             session_id: None,
+            suggest: None,
         });
     }
 
-    // 3. Neither.
+    // 3. Neither. Offer to create whatever the code names.
+    let suggest = crate::scan_code::create_target(&code).map(|target| match target {
+        crate::scan_code::CreateTarget::Spool => ScanSuggestion {
+            target: "spool".to_string(),
+            kind: None,
+            code: code.clone(),
+        },
+        crate::scan_code::CreateTarget::Location(kind) => ScanSuggestion {
+            target: "location".to_string(),
+            kind: Some(kind.to_string()),
+            code: code.clone(),
+        },
+    });
+
     Ok(ScanResponse {
         action: ScanAction::Unknown,
         message: format!("Nothing matches '{code}'"),
+        suggest,
         ..Default::default()
     })
 }
@@ -295,6 +324,7 @@ async fn current_state(
         spool: Some(SpoolRef::from(&spool)),
         from: location.as_ref().map(LocationRef::from),
         to: None,
+        suggest: None,
     }))
 }
 

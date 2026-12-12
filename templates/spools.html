@@ -36,9 +36,10 @@
     <a href="/labels?kind=bin">Print bin labels</a>
   </p>
 
-  <details class="card" {% if spools.is_empty() %}open{% endif %}>
+  <details class="card" id="add-spool" {% if spools.is_empty() || !code.is_empty() %}open{% endif %}>
     <summary>Add a spool</summary>
 
+    <div class="spool-editor">
     <div class="tabs" role="tablist">
       {% if catalog_enabled %}
       <button type="button" class="tab active" data-panel="catalogue" role="tab">Catalogue</button>
@@ -146,7 +147,7 @@
         </label>
         <label>
           Sticker code (optional)
-          <input name="code" placeholder="leave blank for SP-0001, SP-0002…" />
+          <input name="code" value="{{ code }}" placeholder="leave blank for SP-0001, SP-0002…" />
         </label>
         <label>
           Product barcode (optional)
@@ -178,6 +179,7 @@
         </div>
         <p id="brand-status" class="muted small"></p>
       </details>
+    </div>
     </div>
   </details>
 
@@ -232,6 +234,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/swatches.js"></script>
 <script src="/static/add.js"></script>
 <script src="/static/voice.js"></script>
 {% endblock %}

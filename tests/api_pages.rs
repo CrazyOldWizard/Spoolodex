@@ -145,6 +145,48 @@ async fn spool_detail_offers_a_1d_label() {
 }
 
 #[tokio::test]
+async fn the_add_form_can_be_prefilled_from_a_scan() {
+    let app = TestApp::new().await;
+    app.spool("PLA", "Black").await;
+
+    let (status, body, _) = app.get_raw("/spools?code=SPOOL-0042").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("value=\"SPOOL-0042\""),
+        "the scanned code reaches the sticker-code field"
+    );
+    assert!(
+        body.contains("id=\"add-spool\""),
+        "the form can be linked to"
+    );
+
+    // A bin scan preselects the kind as well as the code.
+    let (status, body, _) = app.get_raw("/locations?code=BIN-07&kind=bin").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("value=\"BIN-07\""));
+    assert!(
+        body.contains("<option value=\"bin\" selected>"),
+        "the kind is preselected"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_scan_page_renders_a_creation_slot() {
+    let app = TestApp::new().await;
+
+    let (status, body, _) = app.get_raw("/scan").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("id=\"scan-create\""),
+        "unknown scans need somewhere to offer creation"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn a_label_sheet_lays_out_thirty_labels_per_page() {
     let app = TestApp::new().await;
     // Four so the fourth lands on the second row.
@@ -253,6 +295,195 @@ async fn barcode_height_can_be_shrunk_for_labels() {
         "no space reserved for text"
     );
     assert!(!plain.contains("<text"), "no duplicated readable line");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn editing_a_spool_updates_its_fields() {
+    let app = TestApp::new().await;
+    // Exactly the placeholder the bulk sheet import produces.
+    let (_, created) = app
+        .post(
+            "/api/spools",
+            serde_json::json!({ "material": "UNKNOWN", "notes": "placeholder" }),
+        )
+        .await;
+    let code = created["short_code"].as_str().unwrap().to_string();
+
+    let status = app
+        .post_form(
+            &format!("/spools/{code}/edit"),
+            &[
+                ("material", "petg"),
+                ("variant", "matte"),
+                ("brand", "Polymaker"),
+                ("color_name", "Red"),
+                ("color_hex", "#c62828"),
+                ("weight_total_g", "1000"),
+                ("weight_remaining_g", "820"),
+                ("diameter_mm", "1.75"),
+                ("barcode", "600603327544"),
+                ("notes", "dried"),
+                ("location", ""),
+            ],
+        )
+        .await;
+    assert!(status.is_redirection(), "form posts redirect: {status}");
+
+    let (_, body) = app.get(&format!("/api/spools/{code}")).await;
+    assert_eq!(body["material"], "PETG", "material is normalised");
+    assert_eq!(body["variant"], "Matte", "sub-type is title-cased");
+    assert_eq!(body["brand"], "Polymaker");
+    assert_eq!(body["color_name"], "Red");
+    assert_eq!(body["color_hex"], "#c62828");
+    assert_eq!(body["weight_total_g"], 1000);
+    assert_eq!(body["weight_remaining_g"], 820);
+    assert_eq!(body["diameter_mm"], 1.75);
+    assert_eq!(body["barcode"], "600603327544");
+    assert_eq!(body["notes"], "dried");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn editing_a_spool_can_clear_optional_fields() {
+    let app = TestApp::new().await;
+    let (_, created) = app
+        .post(
+            "/api/spools",
+            serde_json::json!({
+                "material": "PLA",
+                "brand": "Sunlu",
+                "color_name": "Black",
+                "barcode": "1234567890123"
+            }),
+        )
+        .await;
+    let code = created["short_code"].as_str().unwrap().to_string();
+
+    // The form submits every field, so blanks mean "clear".
+    let status = app
+        .post_form(
+            &format!("/spools/{code}/edit"),
+            &[
+                ("material", "PLA"),
+                ("variant", ""),
+                ("brand", ""),
+                ("color_name", ""),
+                ("color_hex", ""),
+                ("weight_total_g", ""),
+                ("weight_remaining_g", ""),
+                ("diameter_mm", ""),
+                ("barcode", ""),
+                ("notes", ""),
+                ("location", ""),
+            ],
+        )
+        .await;
+    assert!(status.is_redirection());
+
+    let (_, body) = app.get(&format!("/api/spools/{code}")).await;
+    assert!(body["brand"].is_null(), "brand cleared");
+    assert!(body["color_name"].is_null(), "colour name cleared");
+    assert!(body["barcode"].is_null(), "barcode cleared");
+    assert_eq!(body["material"], "PLA", "material is required, so kept");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn editing_a_spool_rejects_an_empty_material() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Grey").await;
+
+    let status = app
+        .post_form(
+            &format!("/spools/{spool}/edit"),
+            &[("material", "   "), ("location", "")],
+        )
+        .await;
+    assert!(status.is_redirection(), "errors redirect back");
+
+    let (_, body) = app.get(&format!("/api/spools/{spool}")).await;
+    assert_eq!(body["material"], "PLA", "the spool is untouched");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn editing_a_spool_location_records_a_movement() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Grey").await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    app.post_form(
+        &format!("/spools/{spool}/edit"),
+        &[("material", "PLA"), ("location", &bin)],
+    )
+    .await;
+
+    let (_, body) = app.get(&format!("/api/spools/{spool}/history")).await;
+    let movements = body["movements"].as_array().expect("movements");
+    assert_eq!(movements.len(), 1, "one move recorded");
+    assert_eq!(
+        movements[0]["source"], "edit",
+        "attributed to the edit form"
+    );
+
+    let (_, spool_body) = app.get(&format!("/api/spools/{spool}")).await;
+    assert_eq!(spool_body["location_code"], bin);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_detail_page_offers_an_edit_form() {
+    // Barcode lookup is off by default in tests; enable it so the panel renders.
+    let app = TestApp::with_options(true).await;
+    let bin = app.location("Bin A1", "bin").await;
+    let spool = app.spool("PLA", "Grey").await;
+
+    let (status, body, _) = app.get_raw(&format!("/spools/{spool}")).await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert!(
+        body.contains(&format!("action=\"/spools/{spool}/edit\"")),
+        "edit form"
+    );
+    assert!(body.contains("name=\"variant\""), "sub-type editable");
+    assert!(
+        body.contains("name=\"weight_remaining_g\""),
+        "remaining weight editable"
+    );
+    assert!(body.contains("name=\"location\""), "location editable");
+    assert!(
+        body.contains(&format!("value=\"{bin}\"")),
+        "locations offered"
+    );
+    assert!(body.contains("swatch-btn"), "colour swatches available");
+    assert!(
+        body.contains("/static/swatches.js"),
+        "swatch behaviour loaded"
+    );
+
+    // The edit form offers the same ways to fill the fields as adding one does.
+    assert!(body.contains("class=\"spool-editor\""), "tabbed editor");
+    for panel in ["catalogue", "barcode", "photo", "manual"] {
+        assert!(
+            body.contains(&format!("data-panel=\"{panel}\"")),
+            "missing the {panel} panel"
+        );
+    }
+    assert!(
+        body.contains("id=\"catalog-input\""),
+        "catalogue search available"
+    );
+    assert!(
+        body.contains("id=\"barcode-input\""),
+        "barcode lookup available"
+    );
+    assert!(body.contains("/static/add.js"), "lookup helpers loaded");
 
     app.cleanup().await;
 }

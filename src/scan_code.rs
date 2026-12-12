@@ -39,6 +39,38 @@ fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
         .then(|| &text[prefix.len()..])
 }
 
+/// What an unrecognised code most likely refers to, so a scan that matches
+/// nothing can offer to create the record it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreateTarget {
+    Spool,
+    Location(&'static str),
+}
+
+pub fn create_target(raw: &str) -> Option<CreateTarget> {
+    let code = normalize(raw);
+    if code.is_empty() {
+        return None;
+    }
+
+    let prefix = code
+        .rsplit_once('-')
+        .map(|(head, _)| head.trim().to_ascii_uppercase())
+        .unwrap_or_default();
+
+    Some(match prefix.as_str() {
+        "SP" | "SPOOL" => CreateTarget::Spool,
+        "BIN" => CreateTarget::Location("bin"),
+        "ROOM" => CreateTarget::Location("room"),
+        "SHF" | "SHELF" => CreateTarget::Location("shelf"),
+        "PRN" | "PRINTER" => CreateTarget::Location("printer"),
+        "LOC" | "LOCATION" => CreateTarget::Location("other"),
+        // A retail barcode or an ASIN names a product, so a spool is the most
+        // useful guess.
+        _ => CreateTarget::Spool,
+    })
+}
+
 /// Map a label-sheet code onto the form this build generates.
 ///
 /// Pre-printed sheets use names Spoolodex does not produce — `SPOOL-0001` for a

@@ -8,6 +8,15 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- **Edit an existing spool.** The spool page now carries an edit form with the
+  same four ways to fill it in as adding one — Catalogue search, barcode lookup,
+  photo recognition, or by hand — plus remaining weight, diameter and location.
+  The form always submits every field, so blanking one clears it. Changing the
+  location records a real movement attributed to `edit`.
+- **Scan an unknown label to create it.** A code that matches nothing now offers
+  a *Create spool …* or *Create bin …* button, derived from the code's prefix, and
+  opens the add form with that exact code prefilled. Scanning becomes the way to
+  register a label rather than retyping it.
 - **Printable label sheets.** `/labels?kind=spool` (or `kind=bin`) renders a
   30-up Letter sheet matching standard address-label stock: 2.625" × 1" labels,
   0.125" gutter, 3 across by 10 down. Each label carries a Code 128 barcode, a

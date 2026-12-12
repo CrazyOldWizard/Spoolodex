@@ -195,6 +195,29 @@ button.secondary:hover {
   color: var(--text);
 }
 
+/* Links that act as buttons — "create from scan", print-sheet shortcuts. */
+a.button {
+  display: inline-block;
+  text-decoration: none;
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: #07101f;
+  font-weight: 600;
+}
+
+a.button.secondary {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--muted);
+  font-weight: 500;
+}
+
+a.button.secondary:hover {
+  color: var(--text);
+}
+
 .card {
   background: var(--panel);
   border: 1px solid var(--line);

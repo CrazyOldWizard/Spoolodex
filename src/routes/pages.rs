@@ -10,10 +10,11 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 use crate::error::{AppError, AppResult};
+use crate::events::Event;
 use crate::models::{Location, NewLocation, NewSpool, Spool, LOCATION_KINDS};
 use crate::repo;
 use crate::routes::locations::insert_location;
-use crate::routes::spools::insert_spool;
+use crate::routes::spools::{clean, insert_spool, normalize_hex};
 use crate::routes::AppState;
 
 const COMMON_MATERIALS: [&str; 8] = ["PLA", "PETG", "ABS", "ASA", "TPU", "PLA+", "Nylon", "PC"];
@@ -97,8 +98,10 @@ pub fn router() -> Router<AppState> {
         .route("/spools", get(spools_page))
         .route("/spools/new", post(create_spool_form))
         .route("/spools/{id_or_code}", get(spool_detail))
+        .route("/spools/{id_or_code}/edit", post(edit_spool_form))
         .route("/spools/{id_or_code}/photo", post(upload_photo_form))
         .route("/static/add.js", get(add_js))
+        .route("/static/swatches.js", get(swatches_js))
         .route("/static/voice.js", get(voice_js))
         .route("/locations", get(locations_page))
         .route("/locations/new", post(create_location_form))
@@ -132,6 +135,7 @@ struct SpoolsPage {
     locations: Vec<Location>,
     error: String,
     query: String,
+    code: String,
     vision_enabled: bool,
     barcode_enabled: bool,
     catalog_enabled: bool,
@@ -141,8 +145,16 @@ struct SpoolsPage {
 #[template(path = "locations.html")]
 struct LocationsPage {
     nodes: Vec<LocationNode>,
-    kinds: Vec<&'static str>,
+    kinds: Vec<LocationKindOption>,
     error: String,
+    code: String,
+}
+
+/// A kind plus whether it should be preselected. Doing the comparison here keeps
+/// the template free of type juggling.
+struct LocationKindOption {
+    name: &'static str,
+    selected: bool,
 }
 
 #[derive(Template)]
@@ -154,6 +166,7 @@ struct SpoolDetailPage {
     color_hex: String,
     brand: String,
     color_name: String,
+    variant: String,
     weight: String,
     diameter: String,
     barcode: String,
@@ -165,6 +178,22 @@ struct SpoolDetailPage {
     history: Vec<MovementRow>,
     scan_path: String,
     image_url: String,
+    error: String,
+    weight_total_g: String,
+    weight_remaining_g: String,
+    diameter_mm: String,
+    location_options: Vec<LocationOption>,
+    colors: Vec<ColorChoice>,
+    vision_enabled: bool,
+    barcode_enabled: bool,
+    catalog_enabled: bool,
+}
+
+/// A location plus whether it is the spool's current one.
+struct LocationOption {
+    code: String,
+    label: String,
+    selected: bool,
 }
 
 #[derive(Template)]
@@ -209,6 +238,13 @@ pub struct PageParams {
     error: Option<String>,
     #[serde(default)]
     q: Option<String>,
+    /// Prefills the sticker-code field, so an unknown scan can offer to create
+    /// a spool with the code that was scanned.
+    #[serde(default)]
+    code: Option<String>,
+    /// Preselects the kind when creating a location from a scan.
+    #[serde(default)]
+    kind: Option<String>,
 }
 
 async fn index() -> Redirect {
@@ -309,6 +345,7 @@ async fn spools_page(
             locations: sorted_locations,
             error: params.error.unwrap_or_default(),
             query: search.unwrap_or_default().to_string(),
+            code: params.code.unwrap_or_default().trim().to_string(),
             vision_enabled: state.config.vision_enabled(),
             barcode_enabled: state.config.barcode_lookup,
             catalog_enabled: state.config.catalog_sync,
@@ -354,11 +391,24 @@ async fn locations_page(
 
     let counts = count_spools_per_location(&state).await?;
 
+    let preset_kind = params
+        .kind
+        .map(|k| k.trim().to_ascii_lowercase())
+        .filter(|k| LOCATION_KINDS.contains(&k.as_str()))
+        .unwrap_or_else(|| "bin".to_string());
+
     Ok(Html(
         LocationsPage {
             nodes: build_tree(locations, &counts),
-            kinds: LOCATION_KINDS.to_vec(),
+            kinds: LOCATION_KINDS
+                .iter()
+                .map(|name| LocationKindOption {
+                    name,
+                    selected: *name == preset_kind,
+                })
+                .collect(),
             error: params.error.unwrap_or_default(),
+            code: params.code.unwrap_or_default().trim().to_string(),
         }
         .render()?,
     ))
@@ -377,6 +427,7 @@ async fn count_spools_per_location(state: &AppState) -> AppResult<HashMap<i64, i
 async fn spool_detail(
     State(state): State<AppState>,
     Path(id_or_code): Path<String>,
+    Query(params): Query<PageParams>,
 ) -> AppResult<Html<String>> {
     let spool = repo::find_spool(&state.pool, &id_or_code).await?;
     let locations = repo::location_map(&state.pool).await?;
@@ -393,6 +444,16 @@ async fn spool_detail(
         })
         .collect();
 
+    let mut location_options: Vec<LocationOption> = locations
+        .values()
+        .map(|candidate| LocationOption {
+            code: candidate.short_code.clone(),
+            label: format!("{} — {}", candidate.short_code, candidate.name),
+            selected: spool.location_id == Some(candidate.id),
+        })
+        .collect();
+    location_options.sort_by(|a, b| a.code.cmp(&b.code));
+
     Ok(Html(
         SpoolDetailPage {
             short_code: spool.short_code.clone(),
@@ -404,6 +465,7 @@ async fn spool_detail(
                 .unwrap_or_else(|| "#3a3f4b".to_string()),
             brand: spool.brand.clone().unwrap_or_default(),
             color_name: spool.color_name.clone().unwrap_or_default(),
+            variant: spool.variant.clone().unwrap_or_default(),
             weight: weight_text(&spool),
             diameter: spool
                 .diameter_mm
@@ -423,6 +485,21 @@ async fn spool_detail(
             history,
             scan_path: format!("/scan/{}", spool.short_code),
             image_url: spool.image_url.clone().unwrap_or_default(),
+            error: params.error.unwrap_or_default(),
+            weight_total_g: spool
+                .weight_total_g
+                .map(|v| v.to_string())
+                .unwrap_or_default(),
+            weight_remaining_g: spool
+                .weight_remaining_g
+                .map(|v| v.to_string())
+                .unwrap_or_default(),
+            diameter_mm: spool.diameter_mm.map(|v| v.to_string()).unwrap_or_default(),
+            location_options,
+            colors: COMMON_COLORS.to_vec(),
+            vision_enabled: state.config.vision_enabled(),
+            barcode_enabled: state.config.barcode_lookup,
+            catalog_enabled: state.config.catalog_sync,
         }
         .render()?,
     ))
@@ -915,6 +992,128 @@ fn parse_grams(value: &Option<String>) -> Option<i64> {
         .and_then(|s| s.parse().ok())
 }
 
+/// Everything the edit form can change. The form always submits every field, so
+/// a blank value means "clear it" rather than "leave it alone".
+#[derive(Debug, Deserialize)]
+pub struct SpoolEditForm {
+    material: String,
+    #[serde(default)]
+    variant: Option<String>,
+    #[serde(default)]
+    brand: Option<String>,
+    #[serde(default)]
+    color_name: Option<String>,
+    #[serde(default)]
+    color_hex: Option<String>,
+    #[serde(default)]
+    weight_total_g: Option<String>,
+    #[serde(default)]
+    weight_remaining_g: Option<String>,
+    #[serde(default)]
+    diameter_mm: Option<String>,
+    #[serde(default)]
+    barcode: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    location: Option<String>,
+}
+
+async fn edit_spool_form(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+    Form(form): Form<SpoolEditForm>,
+) -> Redirect {
+    match apply_spool_edit(&state, &id_or_code, form).await {
+        Ok(short_code) => Redirect::to(&format!("/spools/{short_code}")),
+        Err(error) => form_error(&format!("/spools/{id_or_code}"), &error),
+    }
+}
+
+async fn apply_spool_edit(
+    state: &AppState,
+    id_or_code: &str,
+    form: SpoolEditForm,
+) -> AppResult<String> {
+    let spool = repo::find_spool(&state.pool, id_or_code).await?;
+
+    let material = form.material.trim().to_ascii_uppercase();
+    if material.is_empty() {
+        return Err(AppError::bad_request("material is required"));
+    }
+
+    let color_hex = normalize_hex(form.color_hex.as_deref())?;
+    let total = parse_grams(&form.weight_total_g);
+    let remaining = parse_grams(&form.weight_remaining_g);
+    let diameter = form
+        .diameter_mm
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|d| *d > 0.0);
+
+    let target_location = match form
+        .location
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(code) => Some(repo::find_location(&state.pool, code).await?.id),
+        None => None,
+    };
+
+    let mut tx = state.pool.begin().await?;
+
+    sqlx::query(
+        "UPDATE spools SET brand = ?, material = ?, variant = ?, color_name = ?,
+            color_hex = ?, weight_total_g = ?, weight_remaining_g = ?, diameter_mm = ?,
+            barcode = ?, notes = ?, updated_at = datetime('now')
+         WHERE id = ?",
+    )
+    .bind(clean(&form.brand))
+    .bind(&material)
+    .bind(clean(&form.variant).map(|v| crate::catalog::title_case(&v)))
+    .bind(clean(&form.color_name))
+    .bind(&color_hex)
+    .bind(total)
+    .bind(remaining)
+    .bind(diameter)
+    .bind(clean(&form.barcode))
+    .bind(clean(&form.notes))
+    .bind(spool.id)
+    .execute(&mut *tx)
+    .await?;
+
+    // A location change is a real move, so it is recorded like one.
+    if target_location != spool.location_id {
+        sqlx::query("UPDATE spools SET location_id = ? WHERE id = ?")
+            .bind(target_location)
+            .bind(spool.id)
+            .execute(&mut *tx)
+            .await?;
+        repo::record_move(
+            &mut tx,
+            spool.id,
+            spool.location_id,
+            target_location,
+            "edit",
+        )
+        .await?;
+    }
+
+    tx.commit().await?;
+
+    if target_location != spool.location_id {
+        state.bus.publish(Event::SpoolMoved {
+            spool_id: spool.id,
+            to_location_id: target_location,
+        });
+    }
+
+    Ok(spool.short_code)
+}
+
 async fn create_spool_form(State(state): State<AppState>, Form(form): Form<SpoolForm>) -> Redirect {
     let body = NewSpool {
         material: form.material,
@@ -1062,6 +1261,13 @@ async fn add_js() -> Response {
     asset(
         "text/javascript; charset=utf-8",
         include_str!("../../static/add.js"),
+    )
+}
+
+async fn swatches_js() -> Response {
+    asset(
+        "text/javascript; charset=utf-8",
+        include_str!("../../static/swatches.js"),
     )
 }
 
