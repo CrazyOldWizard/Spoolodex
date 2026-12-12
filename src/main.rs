@@ -34,6 +34,8 @@ async fn main() -> Result<()> {
         spawn_catalog_refresh(pool.clone(), config.clone());
     }
 
+    spoolodex::scanner::spawn(std::sync::Arc::new(config.clone()));
+
     let tls_enabled = config.tls().is_some();
     let app = routes::router(
         routes::AppState::new(pool)

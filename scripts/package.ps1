@@ -95,6 +95,7 @@ function Build-Target {
 
     if ($Spec.Deploy) {
         Copy-Item (Join-Path $root 'deploy\spoolodex.service') $stage
+        Copy-Item (Join-Path $root 'deploy\scanner.conf') $stage
         Copy-Item (Join-Path $root 'deploy\install.sh') $stage
         Copy-Item (Join-Path $root 'docs') (Join-Path $stage 'docs') -Recurse
 

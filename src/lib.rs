@@ -13,6 +13,7 @@ pub mod recognizers;
 pub mod repo;
 pub mod routes;
 pub mod scan_code;
+pub mod scanner;
 pub mod search;
 pub mod voice;
 

@@ -20,6 +20,7 @@ pub struct TestApp {
     dir: PathBuf,
     pool: SqlitePool,
     config: Arc<Config>,
+    state: AppState,
 }
 
 impl TestApp {
@@ -42,16 +43,19 @@ impl TestApp {
             .await
             .expect("connect to database");
 
-        let config = Config {
+        let config = Arc::new(Config {
             data_dir: dir.clone(),
             barcode_lookup,
             ..Config::default()
-        };
+        });
+
+        let state = AppState::new(pool.clone()).with_config(config.clone());
 
         Self {
             dir,
             pool,
-            config: Arc::new(config),
+            config,
+            state,
         }
     }
 
@@ -77,8 +81,10 @@ impl TestApp {
         }
     }
 
+    /// Reuses one `AppState` so state that lives in memory — the scan sequence —
+    /// behaves as it does in a running server.
     fn router(&self) -> Router {
-        router(AppState::new(self.pool.clone()).with_config(self.config.clone()))
+        router(self.state.clone())
     }
 
     pub async fn call(

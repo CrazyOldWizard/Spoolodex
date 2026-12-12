@@ -72,12 +72,18 @@
   <div class="card">
     <h2>Tag this spool</h2>
     <p class="muted">
-      Write an NFC tag, or print the QR code and stick it on the spool. Either one
-      opens <code>{{ scan_path }}</code>.
+      Write an NFC tag, or print a label and stick it on the spool. The QR code
+      opens <code>{{ scan_path }}</code> on a phone; the Code 128 barcode is for a
+      USB laser scanner.
     </p>
     <div class="tag-row">
       <div class="qr-box">
         <img src="/qr/{{ short_code }}" alt="QR code for {{ short_code }}" width="200" height="200" />
+        <img src="/barcode/{{ short_code }}" alt="Code 128 barcode for {{ short_code }}"
+             class="barcode-img" />
+        <p class="muted small">
+          <a href="/barcode/{{ short_code }}" download="{{ short_code }}.svg">Download barcode (SVG)</a>
+        </p>
       </div>
       <div class="tag-actions">
         <button type="button" id="nfc-write" data-code="{{ short_code }}">Write NFC tag</button>

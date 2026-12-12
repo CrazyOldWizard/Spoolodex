@@ -74,12 +74,25 @@ pub async fn find_spool_for_scan(pool: &SqlitePool, code: &str) -> AppResult<Opt
         return Ok(by_code);
     }
 
-    Ok(
+    let by_barcode =
         sqlx::query_as::<_, Spool>("SELECT * FROM spools WHERE barcode = ? COLLATE NOCASE")
             .bind(key.as_str())
             .fetch_optional(pool)
-            .await?,
-    )
+            .await?;
+    if by_barcode.is_some() {
+        return Ok(by_barcode);
+    }
+
+    // Last resort: a pre-printed label sheet may say SPOOL-0001 or SP-1.
+    match crate::scan_code::alias(&key) {
+        Some(alias) => Ok(sqlx::query_as::<_, Spool>(
+            "SELECT * FROM spools WHERE short_code = ? COLLATE NOCASE",
+        )
+        .bind(alias)
+        .fetch_optional(pool)
+        .await?),
+        None => Ok(None),
+    }
 }
 
 pub async fn find_location(pool: &SqlitePool, id_or_code: &str) -> AppResult<Location> {
@@ -100,6 +113,19 @@ pub async fn find_location(pool: &SqlitePool, id_or_code: &str) -> AppResult<Loc
                 .bind(id)
                 .fetch_optional(pool)
                 .await?
+        {
+            return Ok(location);
+        }
+    }
+
+    // Pre-printed sheets pad differently: BIN-01 rather than BIN-0001.
+    if let Some(alias) = crate::scan_code::alias(&key) {
+        if let Some(location) = sqlx::query_as::<_, Location>(
+            "SELECT * FROM locations WHERE short_code = ? COLLATE NOCASE",
+        )
+        .bind(alias)
+        .fetch_optional(pool)
+        .await?
         {
             return Ok(location);
         }

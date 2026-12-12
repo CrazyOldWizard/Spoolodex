@@ -32,6 +32,17 @@ install -d -o spoolodex -g spoolodex "$DATA_ROOT/data"
 install -m 0755 ./spoolodex "$BIN"
 install -m 0644 ./spoolodex.service "$UNIT"
 
+# The scanner bridge needs /dev/input, which the hardened unit hides. Install the
+# drop-in only when asked, so the sandbox stays tight by default. An existing
+# drop-in is never removed: a plain reinstall must not silently disable a
+# scanner someone deliberately configured.
+DROPIN_DIR=/etc/systemd/system/spoolodex.service.d
+if [ "${ENABLE_SCANNER:-0}" = "1" ]; then
+    install -d "$DROPIN_DIR"
+    install -m 0644 ./scanner.conf "$DROPIN_DIR/scanner.conf"
+    echo "Scanner bridge drop-in installed (set SCANNER_DEVICE to enable it)."
+fi
+
 systemctl daemon-reload
 systemctl enable spoolodex
 systemctl restart spoolodex

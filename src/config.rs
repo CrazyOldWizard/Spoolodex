@@ -36,6 +36,9 @@ pub struct Config {
     pub catalog_sync: bool,
     /// How stale the cached catalogue may get before it is refreshed.
     pub catalog_refresh_hours: i64,
+    /// Enable the on-device barcode scanner bridge. Accepts a device path or a
+    /// fragment of a `/dev/input/by-id` name.
+    pub scanner_device: Option<String>,
     /// Vision provider: `none` or `openai`. Without a key this is forced off.
     pub vision_provider: String,
     pub vision_model: String,
@@ -58,6 +61,7 @@ impl Default for Config {
             barcode_lookup: true,
             catalog_sync: true,
             catalog_refresh_hours: DEFAULT_CATALOG_REFRESH_HOURS,
+            scanner_device: None,
             vision_provider: "none".to_string(),
             vision_model: DEFAULT_VISION_MODEL.to_string(),
             openai_api_key: None,
@@ -117,6 +121,12 @@ impl Config {
         if let Ok(value) = std::env::var("CATALOG_REFRESH_HOURS") {
             if let Ok(hours) = value.trim().parse::<i64>() {
                 config.catalog_refresh_hours = hours.max(1);
+            }
+        }
+        if let Ok(value) = std::env::var("SCANNER_DEVICE") {
+            let value = value.trim().to_string();
+            if !value.is_empty() {
+                config.scanner_device = Some(value);
             }
         }
         if let Ok(provider) = std::env::var("VISION_PROVIDER") {

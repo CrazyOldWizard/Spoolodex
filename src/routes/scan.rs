@@ -18,6 +18,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/scan", post(scan))
         .route("/scan/state", get(current_state))
+        .route("/scan/last", get(last_scan))
         .route("/scan/reset", post(reset))
 }
 
@@ -56,9 +57,11 @@ pub enum ScanAction {
     Idle,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Clone, Serialize)]
 pub struct ScanResponse {
     pub action: ScanAction,
+    /// Monotonic id so a reader knows whether this is a scan it has already seen.
+    pub seq: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -127,21 +130,38 @@ async fn scan(
     State(state): State<AppState>,
     Json(body): Json<ScanRequest>,
 ) -> AppResult<Json<ScanResponse>> {
-    // A phone camera pointed at one of our printed labels reports the whole
-    // deep link, so strip it back to the bare code before matching.
+    let mut response = apply_scan(&state, body).await?;
+    state.record_scan(&mut response);
+    Ok(Json(response))
+}
+
+/// The most recent scan, from any source. The scan page polls this so a scan
+/// made with the on-device bridge shows up in a browser elsewhere.
+async fn last_scan(State(state): State<AppState>) -> Json<serde_json::Value> {
+    match state.last_scan() {
+        Some(response) => Json(serde_json::to_value(response).unwrap_or_default()),
+        None => Json(serde_json::json!({
+            "action": ScanAction::Idle,
+            "seq": 0,
+            "message": "Ready to scan",
+        })),
+    }
+}
+
+async fn apply_scan(state: &AppState, body: ScanRequest) -> AppResult<ScanResponse> {
     let code = crate::scan_code::normalize(&body.code);
 
     if code.is_empty() {
-        return Ok(Json(ScanResponse {
+        return Ok(ScanResponse {
             action: ScanAction::Unknown,
             message: "Empty scan".to_string(),
             ..Default::default()
-        }));
+        });
     }
 
     // 1. Is it a spool? Hold it and wait for a bin.
     if let Some(spool) = repo::find_spool_for_scan(&state.pool, &code).await? {
-        let session_id = open_session(&state, body.session_id.as_deref(), spool.id).await?;
+        let session_id = open_session(state, body.session_id.as_deref(), spool.id).await?;
         let location = match spool.location_id {
             Some(id) => repo::location_map(&state.pool).await?.get(&id).cloned(),
             None => None,
@@ -156,25 +176,26 @@ async fn scan(
             None => format!("{} — scan a bin.", spool_label(&spool)),
         };
 
-        return Ok(Json(ScanResponse {
+        return Ok(ScanResponse {
             action: ScanAction::AwaitingBin,
+            seq: 0,
             session_id: Some(session_id),
             spool: Some(SpoolRef::from(&spool)),
             from: location.as_ref().map(LocationRef::from),
             to: None,
             message,
-        }));
+        });
     }
 
     // 2. Is it a location? Move the held spool into it.
     if let Ok(target) = repo::find_location(&state.pool, &code).await {
         let session = match body.session_id.as_deref() {
-            Some(id) => live_session(&state, id).await?,
+            Some(id) => live_session(state, id).await?,
             None => None,
         };
 
         let Some(session) = session else {
-            return Ok(Json(ScanResponse {
+            return Ok(ScanResponse {
                 action: ScanAction::AwaitingSpool,
                 to: Some(LocationRef::from(&target)),
                 message: format!(
@@ -182,7 +203,7 @@ async fn scan(
                     target.name, target.short_code
                 ),
                 ..Default::default()
-            }));
+            });
         };
 
         let spool = repo::find_spool(&state.pool, &session.spool_id.to_string()).await?;
@@ -216,8 +237,9 @@ async fn scan(
             to_location_id: Some(target.id),
         });
 
-        return Ok(Json(ScanResponse {
+        return Ok(ScanResponse {
             action: ScanAction::Moved,
+            seq: 0,
             spool: Some(SpoolRef::from(&spool)),
             from: from.as_ref().map(LocationRef::from),
             to: Some(LocationRef::from(&target)),
@@ -228,15 +250,15 @@ async fn scan(
                 target.short_code
             ),
             session_id: None,
-        }));
+        });
     }
 
     // 3. Neither.
-    Ok(Json(ScanResponse {
+    Ok(ScanResponse {
         action: ScanAction::Unknown,
         message: format!("Nothing matches '{code}'"),
         ..Default::default()
-    }))
+    })
 }
 
 async fn current_state(
@@ -267,6 +289,7 @@ async fn current_state(
 
     Ok(Json(ScanResponse {
         action: ScanAction::AwaitingBin,
+        seq: 0,
         session_id: Some(session.id),
         message: format!("{} — scan a bin.", spool_label(&spool)),
         spool: Some(SpoolRef::from(&spool)),

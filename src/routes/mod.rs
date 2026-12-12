@@ -1,7 +1,8 @@
 use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 
@@ -25,6 +26,12 @@ pub struct AppState {
     /// True when the server itself terminates TLS; used to build absolute URLs
     /// for QR codes and NFC tags.
     pub tls_enabled: bool,
+    /// Monotonic counter so a browser can tell a new scan from one it already
+    /// displayed, whichever device produced it.
+    pub scan_seq: Arc<AtomicU64>,
+    /// Most recent scan result, so a scan made by the on-device bridge reaches
+    /// every open page rather than only the browser that submitted it.
+    pub last_scan: Arc<Mutex<Option<scan::ScanResponse>>>,
 }
 
 impl AppState {
@@ -41,7 +48,22 @@ impl AppState {
             http,
             config: Arc::new(Config::default()),
             tls_enabled: false,
+            scan_seq: Arc::new(AtomicU64::new(0)),
+            last_scan: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// Stamp a scan result with the next sequence number and remember it.
+    pub fn record_scan(&self, response: &mut scan::ScanResponse) {
+        let seq = self.scan_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        response.seq = seq;
+        if let Ok(mut slot) = self.last_scan.lock() {
+            *slot = Some(response.clone());
+        }
+    }
+
+    pub fn last_scan(&self) -> Option<scan::ScanResponse> {
+        self.last_scan.lock().ok().and_then(|slot| slot.clone())
     }
 
     pub fn with_tls(mut self, enabled: bool) -> Self {

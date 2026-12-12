@@ -535,6 +535,18 @@ code {
   font-size: 0.9rem;
 }
 
+/* 1D label preview, sized for printing */
+.barcode-img {
+  display: block;
+  max-width: 260px;
+  width: 100%;
+  height: auto;
+  margin-top: 0.6rem;
+  background: #fff;
+  border-radius: 0.3rem;
+  padding: 0.25rem;
+}
+
 /* Photos */
 .photo-block {
   margin: 0.75rem 0;

@@ -104,6 +104,7 @@ pub fn router() -> Router<AppState> {
         .route("/locations/new", post(create_location_form))
         .route("/locations/{id_or_code}", get(location_detail))
         .route("/qr/{code}", get(qr))
+        .route("/barcode/{code}", get(barcode))
         .route("/images/{file}", get(stored_image))
         .route("/static/app.css", get(css))
         .route("/static/scan.js", get(scan_js))
@@ -464,6 +465,86 @@ async fn location_detail(
         }
         .render()?,
     ))
+}
+
+/// SVG Code 128 barcode of the bare code, for 1D laser scanners.
+///
+/// A USB laser scanner is a keyboard wedge and cannot read the QR code above,
+/// so a label printed for one must be 1D. Code 128 set B covers all printable
+/// ASCII, which is everything a short code can contain.
+async fn barcode(Path(code): Path<String>) -> AppResult<Response> {
+    let code = code.trim();
+    if code.is_empty() || code.len() > 64 {
+        return Err(AppError::bad_request("that barcode payload is not usable"));
+    }
+
+    let svg = code128_svg(code)?;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ],
+        svg,
+    )
+        .into_response())
+}
+
+/// Render `code` as a Code 128 barcode. Bars are drawn from the encoded module
+/// stream so the SVG has no dependency on a raster image stack.
+fn code128_svg(code: &str) -> AppResult<String> {
+    // barcoders needs the character set chosen explicitly: U+0181 selects B.
+    let payload = format!("\u{0181}{code}");
+    let barcode = barcoders::sym::code128::Code128::new(payload.as_str())
+        .map_err(|error| AppError::bad_request(format!("cannot encode barcode: {error}")))?;
+    let modules = barcode.encode();
+
+    const MODULE: f64 = 2.0;
+    const BAR_HEIGHT: f64 = 70.0;
+    const QUIET_MODULES: f64 = 10.0;
+    const LABEL_HEIGHT: f64 = 18.0;
+
+    let mut x = QUIET_MODULES * MODULE;
+    let mut bars = String::new();
+    let mut index = 0;
+
+    while index < modules.len() {
+        if modules[index] == 1 {
+            let start = index;
+            while index < modules.len() && modules[index] == 1 {
+                index += 1;
+            }
+            let width = (index - start) as f64 * MODULE;
+            bars.push_str(&format!(
+                "<rect x=\"{x:.2}\" y=\"0\" width=\"{width:.2}\" height=\"{BAR_HEIGHT}\" fill=\"#000\"/>"
+            ));
+            x += width;
+        } else {
+            index += 1;
+            x += MODULE;
+        }
+    }
+
+    let total_width = x + QUIET_MODULES * MODULE;
+    let total_height = BAR_HEIGHT + LABEL_HEIGHT;
+    let label = xml_escape(code);
+
+    Ok(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{total_width:.0}\" \
+         height=\"{total_height:.0}\" viewBox=\"0 0 {total_width:.2} {total_height:.2}\">\
+         <rect width=\"100%\" height=\"100%\" fill=\"#fff\"/>{bars}\
+         <text x=\"{centre:.2}\" y=\"{text_y:.2}\" text-anchor=\"middle\" \
+         font-family=\"monospace\" font-size=\"13\" fill=\"#000\">{label}</text></svg>",
+        centre = total_width / 2.0,
+        text_y = BAR_HEIGHT + 14.0,
+    ))
+}
+
+fn xml_escape(raw: &str) -> String {
+    raw.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// SVG QR encoding the absolute `/scan/{code}` URL, for phones without Web NFC

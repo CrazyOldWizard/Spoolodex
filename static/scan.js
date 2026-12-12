@@ -25,6 +25,8 @@
 
   var sessionId = sessionStorage.getItem(STORAGE_KEY) || null;
   var camera = null;
+  // Highest scan sequence already displayed, so polling never re-renders.
+  var lastSeq = 0;
 
   function setSession(id) {
     sessionId = id || null;
@@ -35,8 +37,9 @@
     }
   }
 
-  function render(result) {
+  function render(result, options) {
     var action = result.action || "idle";
+    if (result.seq) lastSeq = Math.max(lastSeq, result.seq);
     status.className = "status status-" + action;
     messageEl.textContent = result.message || "";
 
@@ -51,7 +54,8 @@
     }
     detailEl.textContent = detail;
 
-    setSession(result.session_id);
+    // A scan made on another device must not take over this browser's session.
+    if (!options || options.adopt !== false) setSession(result.session_id);
 
     if (action === "moved") {
       chime();
@@ -285,6 +289,38 @@
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) stopCamera();
   });
+
+  // ---------- scans from the on-device scanner ----------
+  //
+  // A USB scanner attached to the server posts to the API directly, so those
+  // results never pass through this page's submit path. Poll for them.
+
+  function pollForScans(primeOnly) {
+    fetch("/api/scan/last")
+      .then(function (response) {
+        return response.json();
+      })
+      .then(function (result) {
+        if (!result || !result.seq) return;
+        // The first read only records where we are, so a result from before
+        // this page loaded is not replayed as if it just happened.
+        if (primeOnly) {
+          lastSeq = result.seq;
+          return;
+        }
+        if (result.seq <= lastSeq) return;
+        render(result, { adopt: false });
+      })
+      .catch(function () {
+        /* polling is best effort */
+      });
+  }
+
+  pollForScans(true);
+  setInterval(function () {
+    if (document.hidden) return;
+    pollForScans(false);
+  }, 1500);
 
   // ---------- restore ----------
 

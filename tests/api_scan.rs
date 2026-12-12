@@ -131,6 +131,95 @@ async fn scan_accepts_our_own_qr_deep_link() {
 }
 
 #[tokio::test]
+async fn a_preprinted_label_sheet_still_scans() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+    let bin = app.location("Bin A1", "bin").await;
+    assert_eq!(spool, "SP-0001");
+    assert_eq!(bin, "BIN-0001");
+
+    // This is what the printed sheet actually encodes.
+    let (status, body) = app
+        .post("/api/scan", serde_json::json!({ "code": "SPOOL-0001" }))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["action"], "awaiting_bin",
+        "SPOOL-0001 resolves to SP-0001"
+    );
+    let session = body["session_id"].as_str().expect("session").to_string();
+
+    // Two-digit padding, as on the sheet.
+    let (_, body) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": "BIN-01", "session_id": session }),
+        )
+        .await;
+    assert_eq!(body["action"], "moved", "BIN-01 resolves to BIN-0001");
+    assert_eq!(body["to"]["short_code"], "BIN-0001");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_literal_short_code_is_preferred_over_an_alias() {
+    let app = TestApp::new().await;
+
+    // A user is allowed to choose "SPOOL-0042" themselves; it must not be
+    // hijacked by the alias rule.
+    let (status, created) = app
+        .post(
+            "/api/spools",
+            serde_json::json!({ "material": "PETG", "short_code": "SPOOL-0042" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+
+    let (_, body) = app
+        .post("/api/scan", serde_json::json!({ "code": "SPOOL-0042" }))
+        .await;
+    assert_eq!(body["spool"]["short_code"], "SPOOL-0042");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn last_scan_reports_the_latest_result_from_any_source() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Grey").await;
+
+    let (status, body) = app.get("/api/scan/last").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "idle", "nothing scanned yet");
+    assert_eq!(body["seq"], 0);
+
+    let (_, first) = app
+        .post("/api/scan", serde_json::json!({ "code": spool }))
+        .await;
+    let seq = first["seq"]
+        .as_u64()
+        .expect("a scan is stamped with a sequence");
+    assert!(seq >= 1);
+
+    // A different reader — not the one that submitted — can see it.
+    let (_, last) = app.get("/api/scan/last").await;
+    assert_eq!(last["action"], "awaiting_bin");
+    assert_eq!(last["seq"], seq);
+    assert_eq!(last["spool"]["short_code"], spool);
+
+    let (_, second) = app
+        .post("/api/scan", serde_json::json!({ "code": spool }))
+        .await;
+    assert!(
+        second["seq"].as_u64().unwrap() > seq,
+        "each scan advances the sequence"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn open_session_survives_a_page_refresh() {
     let app = TestApp::new().await;
     let spool = app.spool("ASA", "Grey").await;

@@ -81,6 +81,70 @@ async fn spool_detail_shows_fields_tags_and_history() {
 }
 
 #[tokio::test]
+async fn barcode_endpoint_renders_a_code128_svg() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Red").await;
+
+    let (status, body, headers) = app.get_raw(&format!("/barcode/{spool}")).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("image/svg+xml; charset=utf-8")
+    );
+    assert!(body.starts_with("<svg"), "is an SVG document");
+    assert!(body.contains(&spool), "human-readable code under the bars");
+    assert!(body.contains("<rect"), "draws bars");
+    assert!(
+        !body.contains("\u{0181}"),
+        "the charset marker is not printed"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn barcode_endpoint_rejects_an_absurd_code() {
+    let app = TestApp::new().await;
+
+    let long = "X".repeat(80);
+    let (status, _, _) = app.get_raw(&format!("/barcode/{long}")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn barcode_endpoint_escapes_markup() {
+    let app = TestApp::new().await;
+
+    // The label under the bars is text content, so it must not be interpreted.
+    let (status, body, _) = app.get_raw("/barcode/%3Cscript%3E").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!body.contains("<script>"), "markup must be escaped");
+    assert!(body.contains("&lt;script&gt;"));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn spool_detail_offers_a_1d_label() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PETG", "Blue").await;
+
+    let (status, body, _) = app.get_raw(&format!("/spools/{spool}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains(&format!("/barcode/{spool}")),
+        "the 1D label must be reachable from the spool page"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn add_form_stores_the_product_barcode() {
     let app = TestApp::new().await;
 

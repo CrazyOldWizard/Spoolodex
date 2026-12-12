@@ -39,6 +39,36 @@ fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
         .then(|| &text[prefix.len()..])
 }
 
+/// Map a label-sheet code onto the form this build generates.
+///
+/// Pre-printed sheets use names Spoolodex does not produce — `SPOOL-0001` for a
+/// spool, `BIN-01` for a bin — and vary in zero padding. Callers try the literal
+/// code first and only fall back to this, so a deliberately chosen short code is
+/// never shadowed.
+pub fn alias(raw: &str) -> Option<String> {
+    let code = normalize(raw);
+    let (prefix, digits) = code.rsplit_once('-')?;
+
+    if digits.is_empty() || digits.len() > 6 || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+
+    let canonical = match prefix.trim().to_ascii_uppercase().as_str() {
+        "SP" | "SPOOL" => crate::repo::SPOOL_PREFIX,
+        "BIN" => "BIN",
+        "ROOM" => "ROOM",
+        "SHF" | "SHELF" => "SHF",
+        "PRN" | "PRINTER" => "PRN",
+        "LOC" | "LOCATION" => "LOC",
+        _ => return None,
+    };
+
+    let number: u32 = digits.parse().ok()?;
+    let alias = format!("{canonical}-{number:04}");
+
+    (alias != code).then_some(alias)
+}
+
 #[cfg(test)]
 mod tests {
     use super::normalize;
@@ -69,6 +99,47 @@ mod tests {
         assert_eq!(normalize("https://host/scan/SP-0001?src=qr"), "SP-0001");
         assert_eq!(normalize("https://host/scan/SP-0001#top"), "SP-0001");
         assert_eq!(normalize("HTTPS://HOST/scan/SP-0001"), "SP-0001");
+    }
+
+    #[test]
+    fn maps_label_sheet_codes_onto_the_generated_form() {
+        use super::alias;
+
+        // The sheet uses SPOOL-0001; this build generates SP-0001.
+        assert_eq!(alias("SPOOL-0001").as_deref(), Some("SP-0001"));
+        assert_eq!(alias("spool-42").as_deref(), Some("SP-0042"));
+        assert_eq!(alias("SP-1").as_deref(), Some("SP-0001"));
+
+        // Different padding for bins, which is the common 30-up sheet layout.
+        assert_eq!(alias("BIN-01").as_deref(), Some("BIN-0001"));
+        assert_eq!(alias("BIN-10").as_deref(), Some("BIN-0010"));
+
+        // Already canonical, or not one of ours: no alias to offer.
+        assert_eq!(alias("SP-0001"), None);
+        assert_eq!(alias("BIN-0001"), None);
+        assert_eq!(alias("600603327544"), None);
+        assert_eq!(alias("X004QSUT0T"), None);
+        assert_eq!(alias("SP-"), None);
+        assert_eq!(alias("SP-ABCD"), None);
+    }
+
+    #[test]
+    fn alias_understands_other_location_kinds() {
+        use super::alias;
+
+        assert_eq!(alias("ROOM-1").as_deref(), Some("ROOM-0001"));
+        assert_eq!(alias("SHELF-3").as_deref(), Some("SHF-0003"));
+        assert_eq!(alias("PRINTER-2").as_deref(), Some("PRN-0002"));
+    }
+
+    #[test]
+    fn alias_also_strips_a_deep_link() {
+        use super::alias;
+
+        assert_eq!(
+            alias("https://host/scan/SPOOL-0007").as_deref(),
+            Some("SP-0007")
+        );
     }
 
     #[test]
