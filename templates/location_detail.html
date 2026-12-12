@@ -17,6 +17,14 @@
     <span class="count"><code>{{ short_code }}</code> · <span class="chip">{{ kind }}</span></span>
   </h1>
 
+  {% if retired_at.is_empty() %}
+  {% else %}
+  <p class="notice">
+    Retired on {{ retired_at }} — hidden from lists, and a scan will not move a
+    spool into it. Restore it below; nothing has been lost.
+  </p>
+  {% endif %}
+
   <dl class="facts">
     <dt>Parent</dt>
     <dd>{% if parent.is_empty() %}<span class="muted">—</span>{% else %}{{ parent }}{% endif %}</dd>
@@ -121,6 +129,38 @@
       </tbody>
     </table>
     {% endif %}
+  </div>
+
+  <div class="card danger">
+    <h2>Retire or delete</h2>
+
+    {% if retired_at.is_empty() %}
+    <p class="muted small">
+      Retiring hides the location from the tree and stops a scan moving a spool
+      into it, while keeping its name, code and history. Restore it any time.
+    </p>
+    <form method="post" action="/locations/{{ short_code }}/retire">
+      <button type="submit" class="secondary">Retire {{ short_code }}</button>
+    </form>
+    {% else %}
+    <p class="muted small">Retired {{ retired_at }}.</p>
+    <form method="post" action="/locations/{{ short_code }}/restore">
+      <button type="submit">Restore {{ short_code }}</button>
+    </form>
+    {% endif %}
+
+    <hr />
+
+    <p class="muted small">
+      Deleting is permanent, and the code is never reused. A location that still
+      holds spools or has locations beneath it cannot be deleted — move them out
+      first, or retire it. Type <code>{{ short_code }}</code> to confirm.
+    </p>
+    <form method="post" action="/locations/{{ short_code }}/delete" class="confirm-row">
+      <input name="confirm" autocomplete="off" placeholder="{{ short_code }}"
+             aria-label="Type {{ short_code }} to confirm the deletion" required />
+      <button type="submit" class="danger">Delete permanently</button>
+    </form>
   </div>
 </section>
 {% endblock %}

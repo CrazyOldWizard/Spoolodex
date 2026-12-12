@@ -757,3 +757,184 @@ async fn root_redirects_to_the_scan_page() {
 
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn retiring_a_spool_hides_it_without_losing_it() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Grey").await;
+
+    let status = app.post_form(&format!("/spools/{spool}/retire"), &[]).await;
+    assert!(status.is_redirection(), "retiring redirects back: {status}");
+
+    let (_, live) = app.get("/api/spools").await;
+    assert!(
+        live.as_array().expect("list").is_empty(),
+        "gone from the live list"
+    );
+
+    let (_, retired) = app.get("/api/spools?retired=1").await;
+    assert_eq!(
+        retired.as_array().expect("list").len(),
+        1,
+        "but listed here"
+    );
+
+    // The page still works, and scanning says so rather than offering a move.
+    let (status, page, _) = app.get_raw(&format!("/spools/{spool}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("Retired on"), "the page says it is retired");
+    assert!(page.contains(&format!("action=\"/spools/{spool}/restore\"")));
+
+    let status = app
+        .post_form(&format!("/spools/{spool}/restore"), &[])
+        .await;
+    assert!(status.is_redirection());
+
+    let (_, live) = app.get("/api/spools").await;
+    assert_eq!(live.as_array().expect("list").len(), 1, "back in the list");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn deleting_a_spool_needs_the_code_typed() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Grey").await;
+
+    let status = app
+        .post_form(&format!("/spools/{spool}/delete"), &[("confirm", "nope")])
+        .await;
+    assert!(status.is_redirection(), "a wrong code redirects back");
+
+    let (status, _) = app.get(&format!("/api/spools/{spool}")).await;
+    assert_eq!(status, StatusCode::OK, "nothing was deleted");
+
+    let status = app
+        .post_form(&format!("/spools/{spool}/delete"), &[("confirm", &spool)])
+        .await;
+    assert!(status.is_redirection());
+
+    let (status, _) = app.get(&format!("/api/spools/{spool}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "now it is gone");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_deleted_code_is_never_handed_out_again() {
+    let app = TestApp::new().await;
+    let first = app.spool("PLA", "Grey").await;
+    assert_eq!(first, "SP-0001");
+
+    app.post_form(&format!("/spools/{first}/delete"), &[("confirm", &first)])
+        .await;
+
+    let second = app.spool("PLA", "Grey").await;
+    assert_eq!(
+        second, "SP-0002",
+        "the deleted sticker's number must not come back"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_bin_holding_spools_cannot_be_deleted() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+    let elsewhere = app.location("Bin B1", "bin").await;
+    let spool = app.spool("PLA", "Grey").await;
+
+    app.post(
+        &format!("/api/spools/{spool}/move"),
+        serde_json::json!({ "to_location": bin }),
+    )
+    .await;
+
+    let status = app
+        .post_form(&format!("/locations/{bin}/delete"), &[("confirm", &bin)])
+        .await;
+    assert!(status.is_redirection(), "errors redirect back");
+    let (status, _) = app.get(&format!("/api/locations/{bin}")).await;
+    assert_eq!(status, StatusCode::OK, "the bin is still there");
+
+    // Empty it, and the same request goes through.
+    app.post(
+        &format!("/api/spools/{spool}/move"),
+        serde_json::json!({ "to_location": elsewhere }),
+    )
+    .await;
+    app.post_form(&format!("/locations/{bin}/delete"), &[("confirm", &bin)])
+        .await;
+
+    let (status, _) = app.get(&format!("/api/locations/{bin}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // And its number is not reused either.
+    let replacement = app.location("Bin C1", "bin").await;
+    assert_eq!(replacement, "BIN-0003");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_shelf_with_a_bin_under_it_cannot_be_deleted() {
+    let app = TestApp::new().await;
+    let (status, shelf) = app
+        .post(
+            "/api/locations",
+            serde_json::json!({ "name": "Shelf 1", "kind": "shelf" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let shelf = shelf["short_code"].as_str().expect("code").to_string();
+
+    app.post(
+        "/api/locations",
+        serde_json::json!({ "name": "Bin A1", "kind": "bin", "parent": shelf }),
+    )
+    .await;
+
+    let status = app
+        .post_form(
+            &format!("/locations/{shelf}/delete"),
+            &[("confirm", &shelf)],
+        )
+        .await;
+    assert!(status.is_redirection());
+
+    let (status, _) = app.get(&format!("/api/locations/{shelf}")).await;
+    assert_eq!(status, StatusCode::OK, "the shelf survives");
+
+    app.cleanup().await;
+}
+#[tokio::test]
+async fn a_bin_under_a_retired_shelf_is_still_listed() {
+    let app = TestApp::new().await;
+    let (_, shelf) = app
+        .post(
+            "/api/locations",
+            serde_json::json!({ "name": "Shelf 1", "kind": "shelf" }),
+        )
+        .await;
+    let shelf = shelf["short_code"].as_str().expect("code").to_string();
+    let (_, bin) = app
+        .post(
+            "/api/locations",
+            serde_json::json!({ "name": "Bin A1", "kind": "bin", "parent": shelf }),
+        )
+        .await;
+    let bin = bin["short_code"].as_str().expect("code").to_string();
+
+    app.post_form(&format!("/locations/{shelf}/retire"), &[])
+        .await;
+
+    let (status, page, _) = app.get_raw("/locations").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        page.contains(&format!("/locations/{bin}")),
+        "the bin did not vanish with its shelf"
+    );
+
+    app.cleanup().await;
+}

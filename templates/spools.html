@@ -33,7 +33,12 @@
 
   <p class="muted small">
     <a href="/labels?kind=spool">Print spool labels</a> ·
-    <a href="/labels?kind=bin">Print bin labels</a>
+    <a href="/labels?kind=bin">Print bin labels</a> ·
+    {% if show_retired %}
+    retired spools · <a href="/spools">show live ({{ live_total }})</a>
+    {% else %}
+    <a href="/spools?retired=1">show retired ({{ retired_total }})</a>
+    {% endif %}
   </p>
 
   <details class="card" id="add-spool" {% if spools.is_empty() || !code.is_empty() %}open{% endif %}>
@@ -184,7 +189,11 @@
   </details>
 
   {% if spools.is_empty() %}
+  {% if show_retired %}
+  <p class="muted">Nothing is retired.</p>
+  {% else %}
   <p class="muted">No spools yet. Add one above, or scan a spool code.</p>
+  {% endif %}
   {% else %}
   <table class="table">
     <thead>
@@ -203,6 +212,7 @@
         <td>
           <span class="swatch" style="background: {{ spool.color_hex }}"></span>
           {{ spool.label }}
+          {% if spool.retired %}<span class="chip retired">retired</span>{% endif %}
         </td>
         <td><span class="chip">{{ spool.material }}</span></td>
         <td>

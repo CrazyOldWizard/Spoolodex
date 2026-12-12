@@ -99,6 +99,9 @@ pub fn router() -> Router<AppState> {
         .route("/spools/new", post(create_spool_form))
         .route("/spools/{id_or_code}", get(spool_detail))
         .route("/spools/{id_or_code}/edit", post(edit_spool_form))
+        .route("/spools/{id_or_code}/retire", post(retire_spool_form))
+        .route("/spools/{id_or_code}/restore", post(restore_spool_form))
+        .route("/spools/{id_or_code}/delete", post(delete_spool_form))
         .route("/spools/{id_or_code}/photo", post(upload_photo_form))
         .route("/static/add.js", get(add_js))
         .route("/static/swatches.js", get(swatches_js))
@@ -107,6 +110,12 @@ pub fn router() -> Router<AppState> {
         .route("/locations/new", post(create_location_form))
         .route("/locations/{id_or_code}", get(location_detail))
         .route("/locations/{id_or_code}/edit", post(edit_location_form))
+        .route("/locations/{id_or_code}/retire", post(retire_location_form))
+        .route(
+            "/locations/{id_or_code}/restore",
+            post(restore_location_form),
+        )
+        .route("/locations/{id_or_code}/delete", post(delete_location_form))
         .route("/qr/{code}", get(qr))
         .route("/barcode/{code}", get(barcode))
         .route("/labels", get(labels))
@@ -140,6 +149,9 @@ struct SpoolsPage {
     vision_enabled: bool,
     barcode_enabled: bool,
     catalog_enabled: bool,
+    show_retired: bool,
+    live_total: i64,
+    retired_total: i64,
 }
 
 #[derive(Template)]
@@ -149,6 +161,9 @@ struct LocationsPage {
     kinds: Vec<LocationKindOption>,
     error: String,
     code: String,
+    show_retired: bool,
+    live_total: i64,
+    retired_total: i64,
 }
 
 /// A kind plus whether it should be preselected. Doing the comparison here keeps
@@ -188,6 +203,8 @@ struct SpoolDetailPage {
     vision_enabled: bool,
     barcode_enabled: bool,
     catalog_enabled: bool,
+    /// Empty unless the spool is retired.
+    retired_at: String,
 }
 
 /// A location plus whether it is the spool's current one.
@@ -210,6 +227,8 @@ struct LocationDetailPage {
     error: String,
     kinds: Vec<LocationKindOption>,
     parent_options: Vec<LocationOption>,
+    /// Empty unless the location is retired.
+    retired_at: String,
 }
 
 /// Flattened so templates never have to deal with `Option`.
@@ -220,6 +239,7 @@ pub struct SpoolCard {
     pub color_hex: String,
     pub location: String,
     pub weight: String,
+    pub retired: bool,
 }
 
 pub struct LocationNode {
@@ -228,6 +248,7 @@ pub struct LocationNode {
     pub kind: String,
     pub indent: String,
     pub spool_count: i64,
+    pub retired: bool,
 }
 
 pub struct MovementRow {
@@ -250,6 +271,15 @@ pub struct PageParams {
     /// Preselects the kind when creating a location from a scan.
     #[serde(default)]
     kind: Option<String>,
+    /// `?retired=1` lists retired records instead of live ones.
+    #[serde(default)]
+    retired: Option<String>,
+}
+
+/// One place decides what counts as "show me the retired ones", because the
+/// pages, the JSON lists and the scan flow all ask the same question.
+pub fn wants_retired(value: Option<&str>) -> bool {
+    matches!(value, Some("1" | "true"))
 }
 
 async fn index() -> Redirect {
@@ -279,6 +309,12 @@ async fn spools_page(
     Query(params): Query<PageParams>,
 ) -> AppResult<Html<String>> {
     let search = params.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    let show_retired = wants_retired(params.retired.as_deref());
+    let retired_filter = if show_retired {
+        "retired_at IS NOT NULL"
+    } else {
+        "retired_at IS NULL"
+    };
 
     let spools = match search {
         Some(query) => {
@@ -292,7 +328,8 @@ async fn spools_page(
                 for id in &ids {
                     separated.push_bind(*id);
                 }
-                builder.push(")");
+                builder.push(") AND ");
+                builder.push(retired_filter);
                 builder
                     .build_query_as::<Spool>()
                     .fetch_all(&state.pool)
@@ -300,11 +337,21 @@ async fn spools_page(
             }
         }
         None => {
-            sqlx::query_as::<_, Spool>("SELECT * FROM spools ORDER BY short_code")
+            let sql = format!("SELECT * FROM spools WHERE {retired_filter} ORDER BY short_code");
+            sqlx::query_as::<_, Spool>(&sql)
                 .fetch_all(&state.pool)
                 .await?
         }
     };
+
+    let live_total: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM spools WHERE retired_at IS NULL")
+            .fetch_one(&state.pool)
+            .await?;
+    let retired_total: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM spools WHERE retired_at IS NOT NULL")
+            .fetch_one(&state.pool)
+            .await?;
 
     let locations = repo::location_map(&state.pool).await?;
 
@@ -354,6 +401,9 @@ async fn spools_page(
             vision_enabled: state.config.vision_enabled(),
             barcode_enabled: state.config.barcode_lookup,
             catalog_enabled: state.config.catalog_sync,
+            show_retired,
+            live_total,
+            retired_total,
         }
         .render()?,
     ))
@@ -374,6 +424,7 @@ fn spool_card(spool: &Spool, locations: &HashMap<i64, Location>) -> SpoolCard {
             None => String::new(),
         },
         weight: weight_text(spool),
+        retired: spool.retired_at.is_some(),
     }
 }
 
@@ -390,11 +441,26 @@ async fn locations_page(
     State(state): State<AppState>,
     Query(params): Query<PageParams>,
 ) -> AppResult<Html<String>> {
-    let locations = sqlx::query_as::<_, Location>("SELECT * FROM locations ORDER BY short_code")
+    let show_retired = wants_retired(params.retired.as_deref());
+    let sql = if show_retired {
+        "SELECT * FROM locations WHERE retired_at IS NOT NULL ORDER BY short_code"
+    } else {
+        "SELECT * FROM locations WHERE retired_at IS NULL ORDER BY short_code"
+    };
+    let locations = sqlx::query_as::<_, Location>(sql)
         .fetch_all(&state.pool)
         .await?;
 
     let counts = count_spools_per_location(&state).await?;
+
+    let live_total: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM locations WHERE retired_at IS NULL")
+            .fetch_one(&state.pool)
+            .await?;
+    let retired_total: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM locations WHERE retired_at IS NOT NULL")
+            .fetch_one(&state.pool)
+            .await?;
 
     let preset_kind = params
         .kind
@@ -414,6 +480,9 @@ async fn locations_page(
                 .collect(),
             error: params.error.unwrap_or_default(),
             code: params.code.unwrap_or_default().trim().to_string(),
+            show_retired,
+            live_total,
+            retired_total,
         }
         .render()?,
     ))
@@ -421,7 +490,9 @@ async fn locations_page(
 
 async fn count_spools_per_location(state: &AppState) -> AppResult<HashMap<i64, i64>> {
     Ok(sqlx::query_as::<_, (i64, i64)>(
-        "SELECT location_id, count(*) FROM spools WHERE location_id IS NOT NULL GROUP BY location_id",
+        "SELECT location_id, count(*) FROM spools
+         WHERE location_id IS NOT NULL AND retired_at IS NULL
+         GROUP BY location_id",
     )
     .fetch_all(&state.pool)
     .await?
@@ -449,11 +520,19 @@ async fn spool_detail(
         })
         .collect();
 
+    // A retired location cannot be moved into, but the one the spool is already
+    // in stays on the list so saving the form does not silently unassign it.
     let mut location_options: Vec<LocationOption> = locations
         .values()
+        .filter(|candidate| {
+            candidate.retired_at.is_none() || spool.location_id == Some(candidate.id)
+        })
         .map(|candidate| LocationOption {
             code: candidate.short_code.clone(),
-            label: format!("{} — {}", candidate.short_code, candidate.name),
+            label: match candidate.retired_at {
+                Some(_) => format!("{} — {} (retired)", candidate.short_code, candidate.name),
+                None => format!("{} — {}", candidate.short_code, candidate.name),
+            },
             selected: spool.location_id == Some(candidate.id),
         })
         .collect();
@@ -505,6 +584,7 @@ async fn spool_detail(
             vision_enabled: state.config.vision_enabled(),
             barcode_enabled: state.config.barcode_lookup,
             catalog_enabled: state.config.catalog_sync,
+            retired_at: spool.retired_at.clone().unwrap_or_default(),
         }
         .render()?,
     ))
@@ -525,7 +605,7 @@ async fn location_detail(
     let location = repo::find_location(&state.pool, &id_or_code).await?;
     let locations = repo::location_map(&state.pool).await?;
     let contents = sqlx::query_as::<_, Spool>(
-        "SELECT * FROM spools WHERE location_id = ? ORDER BY short_code",
+        "SELECT * FROM spools WHERE location_id = ? AND retired_at IS NULL ORDER BY short_code",
     )
     .bind(location.id)
     .fetch_all(&state.pool)
@@ -540,7 +620,10 @@ async fn location_detail(
     let blocked = self_and_descendants(&locations, location.id);
     let mut parent_options: Vec<LocationOption> = locations
         .values()
-        .filter(|candidate| !blocked.contains(&candidate.id))
+        .filter(|candidate| {
+            !blocked.contains(&candidate.id)
+                && (candidate.retired_at.is_none() || Some(candidate.id) == location.parent_id)
+        })
         .map(|candidate| LocationOption {
             code: candidate.short_code.clone(),
             label: format!("{} — {}", candidate.short_code, candidate.name),
@@ -570,6 +653,7 @@ async fn location_detail(
                 })
                 .collect(),
             parent_options,
+            retired_at: location.retired_at.clone().unwrap_or_default(),
         }
         .render()?,
     ))
@@ -673,14 +757,18 @@ async fn labels(
             .map(|offset| format!("{prefix}-{:04}", start.saturating_add(offset)))
             .collect(),
         None if kind == "spool" => {
-            sqlx::query_scalar("SELECT short_code FROM spools ORDER BY short_code LIMIT ?")
-                .bind(count as i64)
-                .fetch_all(&state.pool)
-                .await?
+            sqlx::query_scalar(
+                "SELECT short_code FROM spools WHERE retired_at IS NULL
+                 ORDER BY short_code LIMIT ?",
+            )
+            .bind(count as i64)
+            .fetch_all(&state.pool)
+            .await?
         }
         None => {
             sqlx::query_scalar(
-                "SELECT short_code FROM locations WHERE kind = ? ORDER BY short_code LIMIT ?",
+                "SELECT short_code FROM locations WHERE kind = ? AND retired_at IS NULL
+                 ORDER BY short_code LIMIT ?",
             )
             .bind(&kind)
             .bind(count as i64)
@@ -922,12 +1010,13 @@ fn base_url(state: &AppState, headers: &HeaderMap) -> String {
 /// Depth-first ordering with an indent string per node, so the template stays
 /// a flat `{% for %}` loop.
 fn build_tree(locations: Vec<Location>, counts: &HashMap<i64, i64>) -> Vec<LocationNode> {
+    let present: std::collections::HashSet<i64> = locations.iter().map(|l| l.id).collect();
     let mut children: HashMap<Option<i64>, Vec<Location>> = HashMap::new();
     for location in locations {
-        children
-            .entry(location.parent_id)
-            .or_default()
-            .push(location);
+        // A parent outside this view — retired, say — makes the child a root
+        // here, otherwise it would never be reached by the walk below.
+        let parent = location.parent_id.filter(|id| present.contains(id));
+        children.entry(parent).or_default().push(location);
     }
     for siblings in children.values_mut() {
         siblings.sort_by(|a, b| a.short_code.cmp(&b.short_code));
@@ -962,6 +1051,7 @@ fn walk(
             kind: location.kind.clone(),
             indent: "\u{00a0}\u{00a0}".repeat(depth),
             spool_count: counts.get(&location.id).copied().unwrap_or(0),
+            retired: location.retired_at.is_some(),
         });
         walk(children, Some(location.id), depth + 1, out, visited, counts);
     }
@@ -1215,6 +1305,151 @@ async fn edit_location_form(
     match apply_location_edit(&state, &id_or_code, form).await {
         Ok(short_code) => Redirect::to(&format!("/locations/{short_code}")),
         Err(error) => form_error(&format!("/locations/{id_or_code}"), &error),
+    }
+}
+
+/// A typed-out code is the confirmation. A browser `confirm()` box is a single
+/// stray tap on a phone, and deleting a bin or a spool cannot be undone.
+#[derive(Debug, Default, Deserialize)]
+pub struct ConfirmForm {
+    #[serde(default)]
+    confirm: Option<String>,
+}
+
+async fn retire_spool_form(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> Redirect {
+    match set_spool_retired(&state, &id_or_code, true).await {
+        Ok(short_code) => Redirect::to(&format!("/spools/{short_code}")),
+        Err(error) => form_error(&format!("/spools/{id_or_code}"), &error),
+    }
+}
+
+async fn restore_spool_form(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> Redirect {
+    match set_spool_retired(&state, &id_or_code, false).await {
+        Ok(short_code) => Redirect::to(&format!("/spools/{short_code}")),
+        Err(error) => form_error(&format!("/spools/{id_or_code}"), &error),
+    }
+}
+
+async fn delete_spool_form(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+    Form(form): Form<ConfirmForm>,
+) -> Redirect {
+    match delete_spool_permanently(&state, &id_or_code, form).await {
+        Ok(_) => Redirect::to("/spools"),
+        Err(error) => form_error(&format!("/spools/{id_or_code}"), &error),
+    }
+}
+
+async fn retire_location_form(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> Redirect {
+    match set_location_retired(&state, &id_or_code, true).await {
+        Ok(short_code) => Redirect::to(&format!("/locations/{short_code}")),
+        Err(error) => form_error(&format!("/locations/{id_or_code}"), &error),
+    }
+}
+
+async fn restore_location_form(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> Redirect {
+    match set_location_retired(&state, &id_or_code, false).await {
+        Ok(short_code) => Redirect::to(&format!("/locations/{short_code}")),
+        Err(error) => form_error(&format!("/locations/{id_or_code}"), &error),
+    }
+}
+
+async fn delete_location_form(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+    Form(form): Form<ConfirmForm>,
+) -> Redirect {
+    match delete_location_permanently(&state, &id_or_code, form).await {
+        Ok(_) => Redirect::to("/locations"),
+        Err(error) => form_error(&format!("/locations/{id_or_code}"), &error),
+    }
+}
+
+async fn set_spool_retired(state: &AppState, id_or_code: &str, retired: bool) -> AppResult<String> {
+    let spool = repo::find_spool(&state.pool, id_or_code).await?;
+    repo::set_spool_retired(&state.pool, spool.id, retired).await?;
+    Ok(spool.short_code)
+}
+
+async fn set_location_retired(
+    state: &AppState,
+    id_or_code: &str,
+    retired: bool,
+) -> AppResult<String> {
+    let location = repo::find_location(&state.pool, id_or_code).await?;
+    repo::set_location_retired(&state.pool, location.id, retired).await?;
+    Ok(location.short_code)
+}
+
+async fn delete_spool_permanently(
+    state: &AppState,
+    id_or_code: &str,
+    form: ConfirmForm,
+) -> AppResult<String> {
+    let spool = repo::find_spool(&state.pool, id_or_code).await?;
+    confirm_code(&spool.short_code, form.confirm.as_deref())?;
+    crate::routes::spools::delete_spool_row(state, &spool).await?;
+    Ok(spool.short_code)
+}
+
+/// A bin that still holds something is not a mistake to undo — it is stock to
+/// take care of first, so this refuses rather than silently unassigning it.
+async fn delete_location_permanently(
+    state: &AppState,
+    id_or_code: &str,
+    form: ConfirmForm,
+) -> AppResult<String> {
+    let location = repo::find_location(&state.pool, id_or_code).await?;
+    confirm_code(&location.short_code, form.confirm.as_deref())?;
+
+    let contents: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM spools WHERE location_id = ? AND retired_at IS NULL",
+    )
+    .bind(location.id)
+    .fetch_one(&state.pool)
+    .await?;
+    let children: i64 = sqlx::query_scalar("SELECT count(*) FROM locations WHERE parent_id = ?")
+        .bind(location.id)
+        .fetch_one(&state.pool)
+        .await?;
+
+    if contents > 0 || children > 0 {
+        return Err(AppError::bad_request(format!(
+            "{} still holds {contents} spool(s) and {children} location(s) below it — \
+             move them out, or retire it instead",
+            location.short_code
+        )));
+    }
+
+    sqlx::query("DELETE FROM locations WHERE id = ?")
+        .bind(location.id)
+        .execute(&state.pool)
+        .await?;
+
+    Ok(location.short_code)
+}
+
+fn confirm_code(short_code: &str, typed: Option<&str>) -> AppResult<()> {
+    let typed = typed.unwrap_or_default().trim();
+    if typed.eq_ignore_ascii_case(short_code) {
+        Ok(())
+    } else {
+        Err(AppError::bad_request(format!(
+            "type {short_code} in the confirmation box to delete it"
+        )))
     }
 }
 

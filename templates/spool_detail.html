@@ -18,6 +18,14 @@
     <span class="count"><code>{{ short_code }}</code></span>
   </h1>
 
+  {% if retired_at.is_empty() %}
+  {% else %}
+  <p class="notice">
+    Retired on {{ retired_at }} — hidden from lists and search, and a scan will
+    not move it. Restore it below; nothing has been lost.
+  </p>
+  {% endif %}
+
   <dl class="facts">
     <dt>Material</dt>
     <dd><span class="chip">{{ material }}</span></dd>
@@ -271,6 +279,41 @@
       </tbody>
     </table>
     {% endif %}
+  </div>
+
+  <div class="card danger">
+    <h2>Retire or delete</h2>
+
+    {% if retired_at.is_empty() %}
+    <p class="muted small">
+      Retiring takes the spool out of lists, search and scanning while keeping
+      its details, photo and movement history. The sticker works again if you
+      restore it.
+    </p>
+    <form method="post" action="/spools/{{ short_code }}/retire">
+      <button type="submit" class="secondary">Retire {{ short_code }}</button>
+    </form>
+    {% else %}
+    <p class="muted small">
+      Retired {{ retired_at }}. Its history and photo are still here.
+    </p>
+    <form method="post" action="/spools/{{ short_code }}/restore">
+      <button type="submit">Restore {{ short_code }}</button>
+    </form>
+    {% endif %}
+
+    <hr />
+
+    <p class="muted small">
+      Deleting is permanent: the spool, its photo and its movement history go
+      with it. Its code is never reused, so this sticker will simply stop
+      matching anything. Type <code>{{ short_code }}</code> to confirm.
+    </p>
+    <form method="post" action="/spools/{{ short_code }}/delete" class="confirm-row">
+      <input name="confirm" autocomplete="off" placeholder="{{ short_code }}"
+             aria-label="Type {{ short_code }} to confirm the deletion" required />
+      <button type="submit" class="danger">Delete permanently</button>
+    </form>
   </div>
 </section>
 {% endblock %}

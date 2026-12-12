@@ -17,6 +17,9 @@ use crate::routes::AppState;
 pub struct ListParams {
     #[serde(default)]
     q: Option<String>,
+    /// `1` lists retired locations instead of live ones.
+    #[serde(default)]
+    retired: Option<String>,
 }
 
 pub fn router() -> Router<AppState> {
@@ -87,6 +90,14 @@ async fn list(
 ) -> AppResult<Json<Vec<Location>>> {
     let mut query: QueryBuilder<sqlx::Sqlite> =
         QueryBuilder::new("SELECT * FROM locations WHERE 1 = 1");
+
+    query.push(
+        if crate::routes::pages::wants_retired(params.retired.as_deref()) {
+            " AND retired_at IS NOT NULL"
+        } else {
+            " AND retired_at IS NULL"
+        },
+    );
 
     if let Some(q) = non_empty(&params.q) {
         // Locations are few, so a substring match on the three fields people

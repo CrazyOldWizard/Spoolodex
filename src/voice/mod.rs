@@ -90,7 +90,7 @@ fn spoken_list(items: &[String]) -> String {
 
 async fn matching_spools(pool: &SqlitePool, query: &Query) -> AppResult<Vec<Spool>> {
     let mut builder: QueryBuilder<sqlx::Sqlite> =
-        QueryBuilder::new("SELECT * FROM spools WHERE 1 = 1");
+        QueryBuilder::new("SELECT * FROM spools WHERE retired_at IS NULL");
 
     if let Some(code) = &query.code {
         builder.push(" AND short_code = ").push_bind(code);
@@ -235,7 +235,7 @@ async fn what_is_in(pool: &SqlitePool, query: &Query) -> AppResult<QueryOutcome>
     };
 
     let spools = sqlx::query_as::<_, Spool>(
-        "SELECT * FROM spools WHERE location_id = ? ORDER BY short_code",
+        "SELECT * FROM spools WHERE location_id = ? AND retired_at IS NULL ORDER BY short_code",
     )
     .bind(location.id)
     .fetch_all(pool)
@@ -280,13 +280,14 @@ async fn how_many(pool: &SqlitePool, query: &Query) -> AppResult<QueryOutcome> {
 }
 
 async fn count_all(pool: &SqlitePool) -> AppResult<QueryOutcome> {
-    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM spools")
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM spools WHERE retired_at IS NULL")
         .fetch_one(pool)
         .await?;
-    let unassigned: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM spools WHERE location_id IS NULL")
-            .fetch_one(pool)
-            .await?;
+    let unassigned: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM spools WHERE location_id IS NULL AND retired_at IS NULL",
+    )
+    .fetch_one(pool)
+    .await?;
 
     Ok(outcome(
         Intent::CountAll,
@@ -300,7 +301,7 @@ async fn count_all(pool: &SqlitePool) -> AppResult<QueryOutcome> {
 
 async fn unassigned(pool: &SqlitePool) -> AppResult<QueryOutcome> {
     let spools = sqlx::query_as::<_, Spool>(
-        "SELECT * FROM spools WHERE location_id IS NULL ORDER BY short_code",
+        "SELECT * FROM spools WHERE location_id IS NULL AND retired_at IS NULL ORDER BY short_code",
     )
     .fetch_all(pool)
     .await?;

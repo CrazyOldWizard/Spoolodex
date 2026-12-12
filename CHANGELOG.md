@@ -8,6 +8,14 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- **Retire a spool or a bin.** Retirement is the everyday "it's gone" action: the
+  row, its photo, its code and its movement history all stay, and scanning the
+  sticker reports it as retired instead of offering a move. Deletion is the
+  escape hatch for mistakes and needs the code typed out, because it cannot be
+  undone. Either way a code is never handed out twice — numbers come from a
+  high-water mark in `settings`, not `MAX(short_code) + 1`, so an old sticker can
+  never quietly start pointing at a new record. A location that still holds
+  spools, or has locations beneath it, refuses to be deleted.
 - **Edit an existing location.** The bin page now carries an edit form for the
   name, kind, parent and NFC tag — so `BIN-0003` can become "Shelf 2 / Bin A1"
   without touching the database. Its code is fixed, because printed labels and

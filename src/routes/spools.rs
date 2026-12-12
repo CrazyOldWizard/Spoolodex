@@ -32,6 +32,9 @@ pub struct ListParams {
     material: Option<String>,
     #[serde(default)]
     location: Option<String>,
+    /// `1` lists retired spools instead of live ones.
+    #[serde(default)]
+    retired: Option<String>,
 }
 
 async fn list(
@@ -40,6 +43,14 @@ async fn list(
 ) -> AppResult<Json<Vec<SpoolView>>> {
     let mut query: QueryBuilder<sqlx::Sqlite> =
         QueryBuilder::new("SELECT * FROM spools WHERE 1 = 1");
+
+    query.push(
+        if crate::routes::pages::wants_retired(params.retired.as_deref()) {
+            " AND retired_at IS NOT NULL"
+        } else {
+            " AND retired_at IS NULL"
+        },
+    );
 
     // Relevance order from full-text search; empty means nothing matched.
     let mut ranked_ids: Vec<i64> = Vec::new();
@@ -233,17 +244,27 @@ async fn update(
     detail(State(state), Path(id_or_code)).await
 }
 
-async fn delete_spool(
-    State(state): State<AppState>,
-    Path(id_or_code): Path<String>,
-) -> AppResult<StatusCode> {
-    let spool = repo::find_spool(&state.pool, &id_or_code).await?;
-
+/// Shared by the JSON endpoint and the HTML form handler.
+pub async fn delete_spool_row(state: &AppState, spool: &Spool) -> AppResult<()> {
     sqlx::query("DELETE FROM spools WHERE id = ?")
         .bind(spool.id)
         .execute(&state.pool)
         .await?;
 
+    // The photo is named after the row id, so drop it with the row rather than
+    // leaving a JPEG nobody can reach.
+    let photo = state.config.images_dir().join(format!("{}.jpg", spool.id));
+    let _ = std::fs::remove_file(photo);
+
+    Ok(())
+}
+
+async fn delete_spool(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> AppResult<StatusCode> {
+    let spool = repo::find_spool(&state.pool, &id_or_code).await?;
+    delete_spool_row(&state, &spool).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

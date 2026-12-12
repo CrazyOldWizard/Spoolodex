@@ -15,6 +15,8 @@ pub struct Location {
     pub nfc_uid: Option<String>,
     pub image_url: Option<String>,
     pub created_at: String,
+    /// Set when the location was retired: hidden from lists, still resolvable.
+    pub retired_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -37,6 +39,8 @@ pub struct Spool {
     pub notes: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// Set when the spool was retired: hidden from lists, still resolvable.
+    pub retired_at: Option<String>,
 }
 
 /// A spool joined with the label of the location holding it.

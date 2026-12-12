@@ -26,8 +26,8 @@ unverified.
 | `/scan` | Scan a spool, then a bin. Auto-focuses the input for USB HID scanners; has a mic for spoken questions |
 | `/scan/{code}` | Deep link for an NFC tag or QR label — auto-submits the code, then drops it from the URL |
 | `/spools?q=` | Spool list with a search box and mic. Search covers brand, material, colour, notes, codes and barcodes |
-| `/spools/{id_or_code}` | Spool detail: an edit form (catalogue, barcode, photo, or by hand), photo upload, movement history, QR, NFC write |
-| `/locations` · `/locations/{id_or_code}` | Location tree / detail with contents, an edit form for the name, kind, parent and NFC tag, QR code, and NFC write |
+| `/spools/{id_or_code}` | Spool detail: an edit form (catalogue, barcode, photo, or by hand), photo upload, movement history, QR, NFC write, and retire/delete |
+| `/locations` · `/locations/{id_or_code}` | Location tree / detail with contents, an edit form for the name, kind, parent and NFC tag, QR code, NFC write, and retire/delete |
 | `/qr/{code}` | SVG QR encoding the absolute `/scan/{code}` URL — for printing bin labels |
 | `/images/{id}.jpg` | Stored spool photo |
 
@@ -110,14 +110,14 @@ the daily quota.
 | Endpoint | Purpose |
 |---|---|
 | `GET /healthz` · `GET /version` | Liveness and build info |
-| `GET /api/spools?q=&material=&location=` | List, full-text search, filters |
+| `GET /api/spools?q=&material=&location=&retired=1` | List, full-text search, filters; `retired=1` lists retired spools instead of live ones |
 | `POST /api/spools` | Create; `short_code` is generated as `SP-0001` when omitted |
 | `GET /api/spools/{id_or_code}` | Fetch one (code is case-insensitive) |
 | `PATCH /api/spools/{id_or_code}` | Update; omitted fields are left alone |
 | `DELETE /api/spools/{id_or_code}` | Delete |
 | `POST /api/spools/{id_or_code}/move` | `{"to_location": "BIN-0001"}` |
 | `GET /api/spools/{id_or_code}/history` | Last 10 movements |
-| `GET /api/locations` · `POST /api/locations` | List / create |
+| `GET /api/locations?retired=1` · `POST /api/locations` | List (same `retired` switch) / create |
 | `GET` · `PATCH` · `DELETE /api/locations/{id_or_code}` | Fetch / update / delete (spools are unassigned, not deleted) |
 | `POST /api/scan` | `{"code": "...", "session_id": "..."}` — the core state machine |
 | `GET /api/scan/state?session_id=...` | Restore an in-flight scan after a refresh |
@@ -129,11 +129,14 @@ the daily quota.
 | `POST /api/query` | `{"text": "what bins have red PLA"}` → `{intent, answer, spools[], locations[]}` |
 
 `/api/scan` returns `action` as one of `awaiting_bin`, `awaiting_spool`,
-`moved`, `unknown`, or `idle`. Sessions live in SQLite with a 5-minute TTL, so
-they survive a restart; a scan of another spool replaces the held one.
+`moved`, `retired`, `unknown`, or `idle`. Sessions live in SQLite with a 5-minute
+TTL, so they survive a restart; a scan of another spool replaces the held one.
 
 Location kinds are `room`, `shelf`, `bin`, `printer`, and `other`. Codes are
-generated per kind (`BIN-0001`, `PRN-0001`, …) unless supplied.
+generated per kind (`BIN-0001`, `PRN-0001`, …) unless supplied. Numbers are
+handed out from a high-water mark kept in the `settings` table, so a deleted
+spool or bin never frees its code — a sticker on a shelf must not silently
+become a different record.
 
 ### Deliberate deviations from PLAN.md
 

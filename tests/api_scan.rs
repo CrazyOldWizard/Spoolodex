@@ -352,3 +352,58 @@ async fn rescanning_another_spool_replaces_the_held_one() {
 
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_retired_spool_is_not_held_for_a_move() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Grey").await;
+
+    app.post_form(&format!("/spools/{spool}/retire"), &[]).await;
+
+    let (status, body) = app
+        .post("/api/scan", serde_json::json!({ "code": spool }))
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "retired");
+    assert!(body["session_id"].is_null(), "no session is opened");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_retired_bin_does_not_swallow_a_held_spool() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Grey").await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    app.post_form(&format!("/locations/{bin}/retire"), &[])
+        .await;
+
+    let (_, held) = app
+        .post("/api/scan", serde_json::json!({ "code": spool }))
+        .await;
+    let session = held["session_id"].as_str().expect("session id").to_string();
+
+    let (_, refused) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": bin, "session_id": session }),
+        )
+        .await;
+    assert_eq!(refused["action"], "retired");
+    assert_eq!(refused["session_id"], session, "the spool stays held");
+
+    let (_, still_held) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": spool, "session_id": session }),
+        )
+        .await;
+    assert_eq!(still_held["action"], "awaiting_bin");
+
+    let (_, spool_body) = app.get(&format!("/api/spools/{spool}")).await;
+    assert!(spool_body["location_code"].is_null(), "it never moved");
+
+    app.cleanup().await;
+}

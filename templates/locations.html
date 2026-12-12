@@ -12,6 +12,14 @@
   <p class="error">{{ error }}</p>
   {% endif %}
 
+  <p class="muted small">
+    {% if show_retired %}
+    Retired locations · <a href="/locations">show live ({{ live_total }})</a>
+    {% else %}
+    <a href="/locations?retired=1">Show retired ({{ retired_total }})</a>
+    {% endif %}
+  </p>
+
   <details class="card" id="add-location" {% if nodes.is_empty() || !code.is_empty() %}open{% endif %}>
     <summary>Add a location</summary>
     <form method="post" action="/locations/new" class="grid-form">
@@ -47,7 +55,11 @@
   </details>
 
   {% if nodes.is_empty() %}
+  {% if show_retired %}
+  <p class="muted">Nothing is retired.</p>
+  {% else %}
   <p class="muted">No locations yet. Bins, shelves, printers, and rooms all live here.</p>
+  {% endif %}
   {% else %}
   <table class="table">
     <thead>
@@ -63,7 +75,10 @@
       <tr>
         <td><a href="/locations/{{ node.short_code }}"><code>{{ node.short_code }}</code></a></td>
         <td><span class="indent">{{ node.indent }}</span>{{ node.name }}</td>
-        <td><span class="chip">{{ node.kind }}</span></td>
+        <td>
+          <span class="chip">{{ node.kind }}</span>
+          {% if node.retired %}<span class="chip retired">retired</span>{% endif %}
+        </td>
         <td class="muted">{{ node.spool_count }}</td>
       </tr>
       {% endfor %}

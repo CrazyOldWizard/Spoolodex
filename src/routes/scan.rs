@@ -50,6 +50,8 @@ pub enum ScanAction {
     AwaitingSpool,
     /// The spool moved into the scanned location.
     Moved,
+    /// The code belongs to a record that was retired.
+    Retired,
     /// Nothing matched the code.
     Unknown,
     /// No open session.
@@ -174,6 +176,18 @@ async fn apply_scan(state: &AppState, body: ScanRequest) -> AppResult<ScanRespon
 
     // 1. Is it a spool? Hold it and wait for a bin.
     if let Some(spool) = repo::find_spool_for_scan(&state.pool, &code).await? {
+        if spool.retired_at.is_some() {
+            return Ok(ScanResponse {
+                action: ScanAction::Retired,
+                message: format!(
+                    "{} is retired — restore it from its page.",
+                    spool.short_code
+                ),
+                spool: Some(SpoolRef::from(&spool)),
+                ..Default::default()
+            });
+        }
+
         let session_id = open_session(state, body.session_id.as_deref(), spool.id).await?;
         let location = match spool.location_id {
             Some(id) => repo::location_map(&state.pool).await?.get(&id).cloned(),
@@ -202,7 +216,21 @@ async fn apply_scan(state: &AppState, body: ScanRequest) -> AppResult<ScanRespon
     }
 
     // 2. Is it a location? Move the held spool into it.
-    if let Ok(target) = repo::find_location(&state.pool, &code).await {
+    if let Some(target) = repo::find_location_opt(&state.pool, &code).await? {
+        if target.retired_at.is_some() {
+            // The held spool keeps its session, so the next bin still works.
+            return Ok(ScanResponse {
+                action: ScanAction::Retired,
+                session_id: body.session_id.clone().filter(|id| !id.is_empty()),
+                to: Some(LocationRef::from(&target)),
+                message: format!(
+                    "{} ({}) is retired — scan another bin.",
+                    target.name, target.short_code
+                ),
+                ..Default::default()
+            });
+        }
+
         let session = match body.session_id.as_deref() {
             Some(id) => live_session(state, id).await?,
             None => None,

@@ -160,7 +160,8 @@ pub async fn next_spool_code(conn: &mut SqliteConnection) -> Result<String, sqlx
     .fetch_one(&mut *conn)
     .await?;
 
-    Ok(format!("{SPOOL_PREFIX}-{:04}", max.unwrap_or(0) + 1))
+    let next = allocate(conn, "spool_seq", max.unwrap_or(0)).await?;
+    Ok(format!("{SPOOL_PREFIX}-{next:04}"))
 }
 
 pub async fn next_location_code(
@@ -177,7 +178,66 @@ pub async fn next_location_code(
     .fetch_one(&mut *conn)
     .await?;
 
-    Ok(format!("{prefix}-{:04}", max.unwrap_or(0) + 1))
+    let next = allocate(conn, &format!("location_seq:{prefix}"), max.unwrap_or(0)).await?;
+    Ok(format!("{prefix}-{next:04}"))
+}
+
+/// Hand out the next number for a prefix.
+///
+/// A sticker carries its code forever, so numbers must never be reused: a hard
+/// delete frees the row but not the number. The high-water mark therefore lives
+/// in `settings`, seeded from whatever is still in the table during the upgrade
+/// from `MAX(short_code) + 1`.
+async fn allocate(
+    conn: &mut SqliteConnection,
+    key: &str,
+    highest_in_use: i64,
+) -> Result<i64, sqlx::Error> {
+    let stored: Option<i64> =
+        sqlx::query_scalar("SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?")
+            .bind(key)
+            .fetch_optional(&mut *conn)
+            .await?;
+
+    let next = highest_in_use.max(stored.unwrap_or(0)) + 1;
+
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(key)
+    .bind(next.to_string())
+    .execute(&mut *conn)
+    .await?;
+
+    Ok(next)
+}
+
+/// Retire or restore a spool. Retiring keeps the row, its photo and its
+/// history; it only drops out of lists and out of the scan-to-move flow.
+pub async fn set_spool_retired(pool: &SqlitePool, id: i64, retired: bool) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE spools
+         SET retired_at = CASE WHEN ? THEN datetime('now') ELSE NULL END,
+             updated_at = datetime('now')
+         WHERE id = ?",
+    )
+    .bind(retired)
+    .bind(id)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+pub async fn set_location_retired(pool: &SqlitePool, id: i64, retired: bool) -> AppResult<()> {
+    sqlx::query("UPDATE locations SET retired_at = CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE id = ?")
+        .bind(retired)
+        .bind(id)
+        .execute(pool)
+        .await?;
+
+    Ok(())
 }
 
 pub async fn record_move(
