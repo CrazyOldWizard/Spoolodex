@@ -1080,3 +1080,86 @@ async fn retiring_an_empty_bin_needs_no_choice() {
 
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn the_label_picker_lists_what_can_be_printed() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    let (status, body, _) = app.get_raw("/labels").await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert!(
+        body.contains("name=\"code\""),
+        "each row is ticked into the sheet"
+    );
+    assert!(body.contains(&format!("value=\"{spool}\"")));
+    assert!(body.contains(&format!("value=\"{bin}\"")));
+    assert!(
+        body.contains(&format!("value=\"INFO-{spool}\"")),
+        "every record can be printed as an info label instead"
+    );
+    assert!(body.contains(&format!("value=\"INFO-{bin}\"")));
+
+    // Nothing is laid out until something is picked.
+    assert!(!body.contains("class=\"sheet\""));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_hand_picked_set_prints_only_those_labels() {
+    let app = TestApp::new().await;
+    app.spool("PLA", "Black").await;
+    app.spool("PETG", "Blue").await;
+    app.spool("ASA", "Red").await;
+
+    let (status, body, _) = app.get_raw("/labels?codes=SP-0002,INFO-SP-0003").await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert_eq!(body.matches("class=\"label\"").count(), 2);
+    assert!(body.contains("/barcode/SP-0002"));
+    assert!(body.contains("/barcode/INFO-SP-0003"));
+    assert!(
+        !body.contains("SP-0001"),
+        "a label that was already printed is not printed again"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_picker_submits_one_code_per_ticked_box() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    // Exactly what the browser sends: spools, bins and info labels can share a
+    // sheet, in the order they were ticked.
+    let (status, body, _) = app
+        .get_raw(&format!(
+            "/labels?code={spool}&code=INFO-{bin}&code=INFO-{spool}"
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.matches("class=\"label\"").count(), 3);
+    assert!(body.contains("Filament Spool"), "the spool's own label");
+    assert!(body.contains("in this bin?"), "the bin's info label");
+    assert!(
+        body.contains("Where is this spool?"),
+        "the spool's info label"
+    );
+    assert!(
+        body.contains("Selected labels"),
+        "a mixed sheet has no single caption"
+    );
+
+    // The same code twice is one label, not two.
+    let (_, once, _) = app
+        .get_raw(&format!("/labels?code={spool}&code={spool}"))
+        .await;
+    assert_eq!(once.matches("class=\"label\"").count(), 1);
+
+    app.cleanup().await;
+}

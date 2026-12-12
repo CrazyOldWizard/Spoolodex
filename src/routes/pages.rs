@@ -1,7 +1,7 @@
 //! Server-rendered HTML pages and the static assets bundled into the binary.
 
 use askama::Template;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::{header, HeaderMap};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use crate::error::{AppError, AppResult};
 use crate::events::Event;
-use crate::models::{Location, NewLocation, NewSpool, Spool, LOCATION_KINDS};
+use crate::models::{spool_title, Location, NewLocation, NewSpool, Spool, LOCATION_KINDS};
 use crate::repo;
 use crate::routes::locations::{
     apply_location_edit, insert_location, LocationEditForm, RetireContents,
@@ -106,6 +106,7 @@ pub fn router() -> Router<AppState> {
         .route("/spools/{id_or_code}/delete", post(delete_spool_form))
         .route("/spools/{id_or_code}/photo", post(upload_photo_form))
         .route("/static/add.js", get(add_js))
+        .route("/static/labels.js", get(labels_js))
         .route("/static/swatches.js", get(swatches_js))
         .route("/static/voice.js", get(voice_js))
         .route("/locations", get(locations_page))
@@ -712,6 +713,10 @@ pub struct LabelParams {
     /// `spool`, a location kind (`bin`, `shelf`, …), or `all`.
     #[serde(default)]
     kind: Option<String>,
+    /// Codes to print, comma separated and in sheet order. The picker instead
+    /// repeats one `code` parameter per ticked box.
+    #[serde(default)]
+    codes: Option<String>,
     /// Print a blank range starting at this number instead of existing records.
     #[serde(default)]
     start: Option<u32>,
@@ -734,31 +739,54 @@ struct LabelsPage {
     total: usize,
     kind: String,
     caption: String,
+    /// True when more codes were picked than one run can print.
+    capped: bool,
+}
+
+/// One code to print, with the words and artwork that go on it.
+struct LabelSpec {
+    code: String,
+    caption: &'static str,
+    art: &'static str,
 }
 
 async fn labels(
     State(state): State<AppState>,
     Query(params): Query<LabelParams>,
+    RawQuery(raw): RawQuery,
 ) -> AppResult<Html<String>> {
-    let kind = params
+    let picked = picked_codes(&params, raw.as_deref());
+    if !picked.is_empty() {
+        let specs: Vec<LabelSpec> = picked.into_iter().map(label_spec).collect();
+        let caption = common_caption(&specs);
+        // The blank-sheet shortcut follows the first code's series.
+        let kind = specs
+            .first()
+            .map(|spec| code_kind(&spec.code))
+            .unwrap_or("spool")
+            .to_string();
+        return render_sheet(specs, caption, kind);
+    }
+
+    let kind = match params
         .kind
         .as_deref()
         .map(str::trim)
         .filter(|k| !k.is_empty())
-        .unwrap_or("spool")
-        .to_ascii_lowercase();
+    {
+        Some(kind) => kind.to_ascii_lowercase(),
+        // `start` on its own has always meant a blank spool sheet.
+        None if params.start.is_some() => "spool".to_string(),
+        // Nothing to print and nothing named: show what there is to pick.
+        None => return Ok(Html(label_picker(&state).await?.render()?)),
+    };
     let count = params
         .count
         .unwrap_or(LABELS_PER_SHEET)
         .clamp(1, MAX_LABELS);
 
     let (prefix, caption) = label_series(&kind);
-    let art = match kind.as_str() {
-        "spool" => "/static/label-spool.png",
-        "bin" => "/static/label-bin.png",
-        _ => "",
-    }
-    .to_string();
+    let art = label_art(&kind);
 
     let codes: Vec<String> = match params.start {
         Some(start) => (0..count as u32)
@@ -785,10 +813,26 @@ async fn labels(
         }
     };
 
-    let total = codes.len();
+    let specs = codes
+        .into_iter()
+        .map(|code| LabelSpec { code, caption, art })
+        .collect();
+
+    render_sheet(specs, caption.to_string(), kind)
+}
+
+/// Lay the codes out on as many 30-up sheets as they need.
+fn render_sheet(
+    mut specs: Vec<LabelSpec>,
+    caption: String,
+    kind: String,
+) -> AppResult<Html<String>> {
+    let wanted = specs.len();
+    specs.truncate(MAX_LABELS);
+    let total = specs.len();
     let mut sheets: Vec<Vec<LabelCell>> = Vec::new();
 
-    for (index, code) in codes.into_iter().enumerate() {
+    for (index, spec) in specs.into_iter().enumerate() {
         let slot = index % LABELS_PER_SHEET;
         if slot == 0 {
             sheets.push(Vec::with_capacity(LABELS_PER_SHEET));
@@ -800,9 +844,9 @@ async fn labels(
             .last_mut()
             .expect("a sheet was just pushed")
             .push(LabelCell {
-                code,
-                caption: caption.to_string(),
-                art: art.clone(),
+                code: spec.code,
+                caption: spec.caption.to_string(),
+                art: spec.art.to_string(),
                 left: LABEL_MARGIN_X_PT + column as f64 * (LABEL_WIDTH_PT + LABEL_GAP_X_PT),
                 top: LABEL_MARGIN_Y_PT + row as f64 * LABEL_HEIGHT_PT,
             });
@@ -813,10 +857,111 @@ async fn labels(
             sheets,
             total,
             kind,
-            caption: caption.to_string(),
+            caption,
+            capped: total < wanted,
         }
         .render()?,
     ))
+}
+
+/// Codes named by the request, in the order they were asked for.
+///
+/// The picker submits one `code` per ticked box; `codes=` is the same thing in a
+/// single value, so a sheet can be linked to or bookmarked.
+fn picked_codes(params: &LabelParams, raw: Option<&str>) -> Vec<String> {
+    let listed: Vec<String> = params
+        .codes
+        .as_deref()
+        .map(|list| {
+            list.split(',')
+                .map(str::trim)
+                .filter(|code| !code.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if !listed.is_empty() {
+        return tidy_codes(listed);
+    }
+
+    tidy_codes(raw.map(|raw| query_values(raw, "code")).unwrap_or_default())
+}
+
+/// Drop blanks, absurd codes and duplicates. A sticker printed twice is a
+/// wasted label, so only the first spelling of a code survives.
+fn tidy_codes(codes: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    codes
+        .into_iter()
+        .map(|code| code.trim().to_string())
+        .filter(|code| !code.is_empty() && code.len() <= 64)
+        .filter(|code| seen.insert(code.to_ascii_uppercase()))
+        .collect()
+}
+
+/// Caption for a hand-picked sheet: the shared one when every label matches.
+fn common_caption(specs: &[LabelSpec]) -> String {
+    match specs.first() {
+        Some(first) if specs.iter().all(|spec| spec.caption == first.caption) => {
+            first.caption.to_string()
+        }
+        _ => "Selected".to_string(),
+    }
+}
+
+/// The series a printed code belongs to: `spool`, `bin`, `shelf`, …
+fn code_kind(code: &str) -> &'static str {
+    let bare = crate::scan_code::info_target(code).unwrap_or_else(|| code.to_string());
+    let prefix = bare
+        .rsplit_once('-')
+        .map(|(head, _)| head.trim().to_ascii_uppercase())
+        .unwrap_or_default();
+
+    match prefix.as_str() {
+        "SP" | "SPOOL" => "spool",
+        "BIN" => "bin",
+        "ROOM" => "room",
+        "SHF" | "SHELF" => "shelf",
+        "PRN" | "PRINTER" => "printer",
+        _ => "location",
+    }
+}
+
+/// Artwork for a series.
+fn label_art(kind: &str) -> &'static str {
+    match kind {
+        "spool" => "/static/label-spool.png",
+        "bin" => "/static/label-bin.png",
+        _ => "",
+    }
+}
+
+/// Caption and artwork for one printed code.
+///
+/// A record's own code prints its series caption; an info payload prints the
+/// question it answers instead, since that is what scanning it does.
+fn label_spec(code: String) -> LabelSpec {
+    let kind = code_kind(&code);
+    let caption = if crate::scan_code::info_target(&code).is_some() {
+        info_caption(kind)
+    } else {
+        label_series(kind).1
+    };
+
+    LabelSpec {
+        code,
+        caption,
+        art: label_art(kind),
+    }
+}
+
+fn info_caption(kind: &str) -> &'static str {
+    match kind {
+        "spool" => "Where is this spool?",
+        "bin" => "What's in this bin?",
+        _ => "Where is this?",
+    }
 }
 
 /// Prefix and human caption for the series a sheet is drawn from.
@@ -834,6 +979,125 @@ fn label_series(kind: &str) -> (&'static str, &'static str) {
             },
         ),
     }
+}
+
+#[derive(Template)]
+#[template(path = "labels_picker.html")]
+struct LabelPickerPage {
+    spools: Vec<PickerRow>,
+    locations: Vec<PickerRow>,
+}
+
+/// One tickable row: the record's own code and the info payload beside it.
+struct PickerRow {
+    code: String,
+    info_code: String,
+    title: String,
+    detail: String,
+}
+
+/// Everything that could be labelled, so a sheet holds only what is left to
+/// print rather than every record each time.
+async fn label_picker(state: &AppState) -> AppResult<LabelPickerPage> {
+    let spools = sqlx::query_as::<_, Spool>(
+        "SELECT * FROM spools WHERE retired_at IS NULL ORDER BY short_code",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let locations = sqlx::query_as::<_, Location>(
+        "SELECT * FROM locations WHERE retired_at IS NULL ORDER BY short_code",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let counts: HashMap<i64, i64> = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT location_id, count(*) FROM spools
+         WHERE location_id IS NOT NULL AND retired_at IS NULL
+         GROUP BY location_id",
+    )
+    .fetch_all(&state.pool)
+    .await?
+    .into_iter()
+    .collect();
+
+    let places = repo::location_map(&state.pool).await?;
+
+    let spools = spools
+        .into_iter()
+        .map(|spool| PickerRow {
+            detail: spool
+                .location_id
+                .and_then(|id| places.get(&id))
+                .map(|place| place.short_code.clone())
+                .unwrap_or_else(|| "unassigned".to_string()),
+            info_code: crate::scan_code::info_payload(&spool.short_code),
+            code: spool.short_code.clone(),
+            title: spool_title(&spool),
+        })
+        .collect();
+
+    let locations = locations
+        .into_iter()
+        .map(|place| {
+            let held = counts.get(&place.id).copied().unwrap_or(0);
+            PickerRow {
+                info_code: crate::scan_code::info_payload(&place.short_code),
+                title: place.name.clone(),
+                detail: format!(
+                    "{} · {held} spool{}",
+                    place.kind,
+                    if held == 1 { "" } else { "s" }
+                ),
+                code: place.short_code,
+            }
+        })
+        .collect();
+
+    Ok(LabelPickerPage { spools, locations })
+}
+
+/// Values of a repeated query parameter, e.g. the picker's one `code` per
+/// ticked box. Codes are text the user may have chosen, so escapes are decoded.
+fn query_values(raw: &str, key: &str) -> Vec<String> {
+    raw.split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .filter(|(name, _)| *name == key)
+        .map(|(_, value)| percent_decode(value))
+        .collect()
+}
+
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let digit = |byte: u8| (byte as char).to_digit(16);
+                match (digit(bytes[index + 1]), digit(bytes[index + 2])) {
+                    (Some(high), Some(low)) => {
+                        out.push((high * 16 + low) as u8);
+                        index += 3;
+                    }
+                    _ => {
+                        out.push(bytes[index]);
+                        index += 1;
+                    }
+                }
+            }
+            byte => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// SVG Code 128 barcode of the bare code, for 1D laser scanners.
@@ -1619,6 +1883,13 @@ async fn swatches_js() -> Response {
     asset(
         "text/javascript; charset=utf-8",
         include_str!("../../static/swatches.js"),
+    )
+}
+
+async fn labels_js() -> Response {
+    asset(
+        "text/javascript; charset=utf-8",
+        include_str!("../../static/labels.js"),
     )
 }
 

@@ -130,6 +130,19 @@ h1 {
   background: #122419;
 }
 
+/* An info scan only reports; nothing was moved. */
+.status-info {
+  border-color: var(--accent);
+  background: #131c2b;
+}
+
+.status-contents {
+  margin: 0.55rem 0 0;
+  padding-left: 1.1rem;
+  text-align: left;
+  line-height: 1.45;
+}
+
 .status-unknown {
   border-color: var(--err);
   background: #2a1414;
@@ -615,6 +628,37 @@ code {
   background: #fff;
   border-radius: 0.3rem;
   padding: 0.25rem;
+}
+
+/* ---------- label picker ---------- */
+
+.pick-scroll {
+  overflow-x: auto;
+}
+
+/* Squeezing five columns onto a phone shreds the names; scroll instead. */
+.pick-table {
+  min-width: 34rem;
+}
+
+.pick-table td:first-child,
+.pick-table td:nth-child(2) {
+  width: 3.2rem;
+  text-align: center;
+}
+
+.pick-table th:first-child,
+.pick-table th:nth-child(2) {
+  text-align: center;
+}
+
+.pick-table td:nth-child(3) {
+  white-space: nowrap;
+}
+
+.pick-table input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
 }
 
 /* ---------- printable label sheets ----------

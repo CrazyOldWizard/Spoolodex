@@ -113,7 +113,7 @@ impl From<&Spool> for SpoolRef {
 }
 
 /// "Prusament Galaxy Black Matte PLA", degrading gracefully as fields are missing.
-pub fn spool_label(spool: &Spool) -> String {
+pub fn spool_title(spool: &Spool) -> String {
     let mut parts: Vec<&str> = Vec::new();
     if let Some(brand) = spool.brand.as_deref().filter(|s| !s.is_empty()) {
         parts.push(brand);
@@ -125,7 +125,13 @@ pub fn spool_label(spool: &Spool) -> String {
         parts.push(variant);
     }
     parts.push(&spool.material);
-    format!("{} ({})", parts.join(" "), spool.short_code)
+    parts.join(" ")
+}
+
+/// `spool_title` plus the sticker code, for places where the code is not shown
+/// separately.
+pub fn spool_label(spool: &Spool) -> String {
+    format!("{} ({})", spool_title(spool), spool.short_code)
 }
 
 #[derive(Debug, Deserialize)]

@@ -407,3 +407,171 @@ async fn a_retired_bin_does_not_swallow_a_held_spool() {
 
     app.cleanup().await;
 }
+#[tokio::test]
+async fn an_info_label_reports_where_a_spool_is() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Galaxy Black").await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    let (status, body) = app
+        .post(
+            &format!("/api/spools/{spool}/move"),
+            serde_json::json!({ "to_location": bin }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": format!("INFO-{spool}") }),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "info");
+    assert_eq!(body["spool"]["short_code"], spool);
+    assert_eq!(body["location"]["short_code"], bin);
+    assert!(
+        body["session_id"].is_null(),
+        "an info scan holds nothing and starts no move"
+    );
+    assert!(body["contents"].is_null(), "a spool has no contents");
+    assert!(
+        body["message"].as_str().unwrap().contains(&bin),
+        "the message names the bin: {body}"
+    );
+
+    // Nothing is left behind: a bin scan now asks for a spool first.
+    let (_, next) = app
+        .post("/api/scan", serde_json::json!({ "code": bin }))
+        .await;
+    assert_eq!(next["action"], "awaiting_spool");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_info_label_lists_what_a_bin_holds() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+    let first = app.spool("PLA", "Black").await;
+    let second = app.spool("PETG", "Blue").await;
+
+    for spool in [&first, &second] {
+        let (status, _) = app
+            .post(
+                &format!("/api/spools/{spool}/move"),
+                serde_json::json!({ "to_location": bin }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    let (status, body) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": format!("INFO-{bin}") }),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "info");
+    assert_eq!(body["location"]["short_code"], bin);
+
+    let contents = body["contents"].as_array().expect("contents list");
+    let codes: Vec<&str> = contents
+        .iter()
+        .filter_map(|spool| spool["short_code"].as_str())
+        .collect();
+    assert_eq!(codes, vec![first.as_str(), second.as_str()]);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_info_scan_leaves_a_held_spool_held() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+    let bin = app.location("Bin B2", "bin").await;
+
+    let (_, held) = app
+        .post("/api/scan", serde_json::json!({ "code": spool }))
+        .await;
+    assert_eq!(held["action"], "awaiting_bin");
+    let session = held["session_id"].as_str().expect("session id").to_string();
+
+    let (_, looked_up) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": format!("INFO-{bin}"), "session_id": session }),
+        )
+        .await;
+    assert_eq!(looked_up["action"], "info");
+    assert_eq!(
+        looked_up["session_id"], session,
+        "the held spool keeps its session"
+    );
+
+    let (_, spool_body) = app.get(&format!("/api/spools/{spool}")).await;
+    assert!(
+        spool_body["location_code"].is_null(),
+        "the spool did not move"
+    );
+
+    // The held spool is still ready for the bin it was waiting for.
+    let (_, moved) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": bin, "session_id": session }),
+        )
+        .await;
+    assert_eq!(moved["action"], "moved");
+    assert_eq!(moved["to"]["short_code"], bin);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_info_label_works_from_its_own_qr_deep_link() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Blue").await;
+    let bin = app.location("Bin C3", "bin").await;
+    app.post(
+        &format!("/api/spools/{spool}/move"),
+        serde_json::json!({ "to_location": bin }),
+    )
+    .await;
+
+    let (status, body) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": format!("https://spoolodex.test/scan/INFO-{spool}") }),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "info");
+    assert_eq!(body["location"]["short_code"], bin);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_info_label_for_a_missing_record_offers_to_create_it() {
+    let app = TestApp::new().await;
+
+    let (status, body) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": "INFO-SPOOL-0042" }),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["action"], "unknown");
+    assert_eq!(body["suggest"]["target"], "spool");
+    assert_eq!(body["suggest"]["code"], "SPOOL-0042");
+
+    app.cleanup().await;
+}

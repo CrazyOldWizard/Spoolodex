@@ -4,6 +4,14 @@
 //! `https://host/scan/SP-0001` rather than `SP-0001`. Anything that is not one
 //! of our links is returned unchanged, so a typed code or a retail barcode
 //! passes through untouched.
+//!
+//! A printed "info" label carries the same deep link with `INFO-` in front of
+//! the code (`INFO-SP-0001`). Scanning one looks the record up and reports it
+//! instead of starting a move, which is why the marker lives in the payload the
+//! label encodes rather than in server state.
+
+/// Prefix that turns any record code into a read-only lookup payload.
+pub const INFO_PREFIX: &str = "INFO";
 
 /// Strip one of our deep links back to the code it points at.
 pub fn normalize(raw: &str) -> String {
@@ -33,6 +41,18 @@ pub fn normalize(raw: &str) -> String {
     code.to_string()
 }
 
+/// The lookup payload a printed info label carries: `SP-0001` → `INFO-SP-0001`.
+pub fn info_payload(code: &str) -> String {
+    format!("{INFO_PREFIX}-{}", code.trim())
+}
+
+/// The record an info payload names, or `None` for an ordinary code.
+pub fn info_target(raw: &str) -> Option<String> {
+    let code = normalize(raw);
+    let rest = strip_prefix_ci(&code, &format!("{INFO_PREFIX}-"))?.trim();
+    (!rest.is_empty()).then(|| rest.to_string())
+}
+
 fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     let head = text.get(..prefix.len())?;
     head.eq_ignore_ascii_case(prefix)
@@ -49,6 +69,7 @@ pub enum CreateTarget {
 
 pub fn create_target(raw: &str) -> Option<CreateTarget> {
     let code = normalize(raw);
+    let code = info_target(&code).unwrap_or(code);
     if code.is_empty() {
         return None;
     }
@@ -76,16 +97,25 @@ pub fn create_target(raw: &str) -> Option<CreateTarget> {
 /// Pre-printed sheets use names Spoolodex does not produce — `SPOOL-0001` for a
 /// spool, `BIN-01` for a bin — and vary in zero padding. Callers try the literal
 /// code first and only fall back to this, so a deliberately chosen short code is
-/// never shadowed.
+/// never shadowed. An info payload keeps its marker: `INFO-SPOOL-0001` becomes
+/// `INFO-SP-0001`.
 pub fn alias(raw: &str) -> Option<String> {
     let code = normalize(raw);
+
+    match info_target(&code) {
+        Some(inner) => canonical(&inner).map(|code| info_payload(&code)),
+        None => canonical(&code),
+    }
+}
+
+fn canonical(code: &str) -> Option<String> {
     let (prefix, digits) = code.rsplit_once('-')?;
 
     if digits.is_empty() || digits.len() > 6 || !digits.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
 
-    let canonical = match prefix.trim().to_ascii_uppercase().as_str() {
+    let series = match prefix.trim().to_ascii_uppercase().as_str() {
         "SP" | "SPOOL" => crate::repo::SPOOL_PREFIX,
         "BIN" => "BIN",
         "ROOM" => "ROOM",
@@ -96,7 +126,7 @@ pub fn alias(raw: &str) -> Option<String> {
     };
 
     let number: u32 = digits.parse().ok()?;
-    let alias = format!("{canonical}-{number:04}");
+    let alias = format!("{series}-{number:04}");
 
     (alias != code).then_some(alias)
 }
@@ -172,6 +202,37 @@ mod tests {
             alias("https://host/scan/SPOOL-0007").as_deref(),
             Some("SP-0007")
         );
+    }
+
+    #[test]
+    fn info_payloads_name_their_record() {
+        use super::{info_payload, info_target};
+
+        assert_eq!(info_payload("SP-0001"), "INFO-SP-0001");
+        assert_eq!(info_target("INFO-SP-0001").as_deref(), Some("SP-0001"));
+        assert_eq!(info_target("  info-bin-0002 ").as_deref(), Some("bin-0002"));
+
+        // A deep link, as the camera reports it, works the same way.
+        assert_eq!(
+            info_target("https://host/scan/INFO-SP-0007").as_deref(),
+            Some("SP-0007")
+        );
+
+        // Ordinary codes are not info payloads.
+        assert_eq!(info_target("SP-0001"), None);
+        assert_eq!(info_target("INFO-"), None);
+        assert_eq!(info_target("INFO-   "), None);
+        assert_eq!(info_target("600603327544"), None);
+    }
+
+    #[test]
+    fn alias_keeps_an_info_marker() {
+        use super::alias;
+
+        assert_eq!(alias("INFO-SPOOL-0007").as_deref(), Some("INFO-SP-0007"));
+        assert_eq!(alias("INFO-BIN-01").as_deref(), Some("INFO-BIN-0001"));
+        assert_eq!(alias("INFO-SP-0001"), None);
+        assert_eq!(alias("INFO-NOPE"), None);
     }
 
     #[test]

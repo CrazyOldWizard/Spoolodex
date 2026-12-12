@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+
+{% block title %}Print labels · Spoolodex{% endblock %}
+
+{% block content %}
+<section class="labels-page labels-picker">
+  <h1>Print labels</h1>
+
+  <p class="muted small">
+    Tick what goes on the sheet. A <strong>label</strong> carries the record's own
+    code, and scanning it starts a move. An <strong>info</strong> label carries
+    <code>INFO-</code> in front of the code, and scanning it only reports: which
+    bin holds that spool, or what is inside that bin. Nothing is ever moved by an
+    info scan, so a held spool stays held.
+  </p>
+
+  <form method="get" action="/labels" id="label-picker">
+    <p class="inline-form">
+      <button type="button" data-select="label">All labels</button>
+      <button type="button" data-select="info">All info labels</button>
+      <button type="button" data-select="none">Clear</button>
+      <span id="label-count" class="muted small"></span>
+    </p>
+
+    <h2>Spools <span class="count">{{ spools.len() }}</span></h2>
+    {% if spools.is_empty() %}
+    <p class="muted small">No live spools yet.</p>
+    {% else %}
+    <div class="pick-scroll">
+    <table class="table pick-table">
+      <thead>
+        <tr>
+          <th>Label</th>
+          <th>Info</th>
+          <th>Code</th>
+          <th>Spool</th>
+          <th>Location</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in spools %}
+        <tr>
+          <td><input type="checkbox" name="code" value="{{ row.code }}"
+                     data-role="label" aria-label="Label for {{ row.code }}" /></td>
+          <td><input type="checkbox" name="code" value="{{ row.info_code }}"
+                     data-role="info" aria-label="Info label for {{ row.code }}" /></td>
+          <td><code>{{ row.code }}</code></td>
+          <td>{{ row.title }}</td>
+          <td class="muted">{{ row.detail }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% endif %}
+
+    <h2>Bins and locations <span class="count">{{ locations.len() }}</span></h2>
+    {% if locations.is_empty() %}
+    <p class="muted small">No live locations yet.</p>
+    {% else %}
+    <div class="pick-scroll">
+    <table class="table pick-table">
+      <thead>
+        <tr>
+          <th>Label</th>
+          <th>Info</th>
+          <th>Code</th>
+          <th>Name</th>
+          <th>Kind</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in locations %}
+        <tr>
+          <td><input type="checkbox" name="code" value="{{ row.code }}"
+                     data-role="label" aria-label="Label for {{ row.code }}" /></td>
+          <td><input type="checkbox" name="code" value="{{ row.info_code }}"
+                     data-role="info" aria-label="Info label for {{ row.code }}" /></td>
+          <td><code>{{ row.code }}</code></td>
+          <td>{{ row.title }}</td>
+          <td class="muted">{{ row.detail }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% endif %}
+
+    <p class="inline-form">
+      <button type="submit">Print selected labels</button>
+      <a class="button secondary" href="/labels?kind=spool">All spool labels</a>
+      <a class="button secondary" href="/labels?kind=bin">All bin labels</a>
+      <a class="button secondary" href="/spools">Back to spools</a>
+    </p>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/labels.js"></script>
+{% endblock %}

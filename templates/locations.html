@@ -18,6 +18,7 @@
     {% else %}
     <a href="/locations?retired=1">Show retired ({{ retired_total }})</a>
     {% endif %}
+    · <a href="/labels">Print labels</a>
   </p>
 
   <details class="card" id="add-location" {% if nodes.is_empty() || !code.is_empty() %}open{% endif %}>

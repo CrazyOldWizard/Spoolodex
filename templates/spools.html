@@ -32,8 +32,9 @@
   {% endif %}
 
   <p class="muted small">
-    <a href="/labels?kind=spool">Print spool labels</a> ·
-    <a href="/labels?kind=bin">Print bin labels</a> ·
+    <a href="/labels">Choose labels to print</a> ·
+    <a href="/labels?kind=spool">all spool labels</a> ·
+    <a href="/labels?kind=bin">all bin labels</a> ·
     {% if show_retired %}
     retired spools · <a href="/spools">show live ({{ live_total }})</a>
     {% else %}

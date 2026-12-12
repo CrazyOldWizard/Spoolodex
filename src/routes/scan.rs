@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::error::AppResult;
 use crate::events::Event;
-use crate::models::{spool_label, LocationRef, SpoolRef};
+use crate::models::{spool_label, LocationRef, Spool, SpoolRef};
 use crate::repo::{self, SCAN_TTL_MINUTES};
 use crate::routes::AppState;
 
@@ -50,6 +50,9 @@ pub enum ScanAction {
     AwaitingSpool,
     /// The spool moved into the scanned location.
     Moved,
+    /// An info label was scanned: the record was looked up and reported, and
+    /// nothing changed. A held spool stays held.
+    Info,
     /// The code belongs to a record that was retired.
     Retired,
     /// Nothing matched the code.
@@ -82,6 +85,12 @@ pub struct ScanResponse {
     pub from: Option<LocationRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<LocationRef>,
+    /// The place an info scan resolved, when it named a spool.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<LocationRef>,
+    /// What an info scan found inside the place it named.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contents: Vec<SpoolRef>,
     /// Absent fields are omitted from the JSON, so a successful scan stays small.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suggest: Option<ScanSuggestion>,
@@ -174,6 +183,11 @@ async fn apply_scan(state: &AppState, body: ScanRequest) -> AppResult<ScanRespon
         });
     }
 
+    // 0. An info label asks a question instead of starting a move.
+    if let Some(response) = info_scan(state, &code, body.session_id.as_deref()).await? {
+        return Ok(response);
+    }
+
     // 1. Is it a spool? Hold it and wait for a bin.
     if let Some(spool) = repo::find_spool_for_scan(&state.pool, &code).await? {
         if spool.retired_at.is_some() {
@@ -210,6 +224,8 @@ async fn apply_scan(state: &AppState, body: ScanRequest) -> AppResult<ScanRespon
             spool: Some(SpoolRef::from(&spool)),
             from: location.as_ref().map(LocationRef::from),
             to: None,
+            location: None,
+            contents: Vec::new(),
             suggest: None,
             message,
         });
@@ -292,23 +308,14 @@ async fn apply_scan(state: &AppState, body: ScanRequest) -> AppResult<ScanRespon
                 target.short_code
             ),
             session_id: None,
+            location: None,
+            contents: Vec::new(),
             suggest: None,
         });
     }
 
     // 3. Neither. Offer to create whatever the code names.
-    let suggest = crate::scan_code::create_target(&code).map(|target| match target {
-        crate::scan_code::CreateTarget::Spool => ScanSuggestion {
-            target: "spool".to_string(),
-            kind: None,
-            code: code.clone(),
-        },
-        crate::scan_code::CreateTarget::Location(kind) => ScanSuggestion {
-            target: "location".to_string(),
-            kind: Some(kind.to_string()),
-            code: code.clone(),
-        },
-    });
+    let suggest = suggestion(&code);
 
     Ok(ScanResponse {
         action: ScanAction::Unknown,
@@ -316,6 +323,125 @@ async fn apply_scan(state: &AppState, body: ScanRequest) -> AppResult<ScanRespon
         suggest,
         ..Default::default()
     })
+}
+
+/// What an unmatched code most likely names, so a scan can offer to create it.
+fn suggestion(code: &str) -> Option<ScanSuggestion> {
+    crate::scan_code::create_target(code).map(|target| match target {
+        crate::scan_code::CreateTarget::Spool => ScanSuggestion {
+            target: "spool".to_string(),
+            kind: None,
+            code: code.to_string(),
+        },
+        crate::scan_code::CreateTarget::Location(kind) => ScanSuggestion {
+            target: "location".to_string(),
+            kind: Some(kind.to_string()),
+            code: code.to_string(),
+        },
+    })
+}
+
+/// Answer an info label: say where a spool is, or what a place holds.
+///
+/// Nothing is written, so a spool held for a move stays held — the caller's
+/// live session is echoed back rather than replaced or dropped.
+async fn info_scan(
+    state: &AppState,
+    code: &str,
+    session_id: Option<&str>,
+) -> AppResult<Option<ScanResponse>> {
+    let Some(subject) = crate::scan_code::info_target(code) else {
+        return Ok(None);
+    };
+
+    let session = match session_id.filter(|id| !id.is_empty()) {
+        Some(id) => live_session(state, id).await?.map(|session| session.id),
+        None => None,
+    };
+
+    if let Some(spool) = repo::find_spool_for_scan(&state.pool, &subject).await? {
+        let place = match spool.location_id {
+            Some(id) => repo::location_map(&state.pool).await?.get(&id).cloned(),
+            None => None,
+        };
+
+        let message = match (&place, spool.retired_at.is_some()) {
+            (Some(place), false) => format!(
+                "{} is in {} ({})",
+                spool_label(&spool),
+                place.short_code,
+                place.name
+            ),
+            (Some(place), true) => format!(
+                "{} is retired — last seen in {} ({})",
+                spool_label(&spool),
+                place.short_code,
+                place.name
+            ),
+            (None, false) => format!("{} is not in a bin yet", spool_label(&spool)),
+            (None, true) => format!("{} is retired and sits in no bin", spool_label(&spool)),
+        };
+
+        return Ok(Some(ScanResponse {
+            action: ScanAction::Info,
+            session_id: session,
+            spool: Some(SpoolRef::from(&spool)),
+            location: place.as_ref().map(LocationRef::from),
+            message,
+            ..Default::default()
+        }));
+    }
+
+    if let Some(place) = repo::find_location_opt(&state.pool, &subject).await? {
+        let contents = live_contents(state, place.id).await?;
+        let count = contents.len();
+        let mut message = if count == 0 {
+            format!("{} ({}) is empty", place.name, place.short_code)
+        } else {
+            format!(
+                "{} ({}) holds {count} spool{}",
+                place.name,
+                place.short_code,
+                if count == 1 { "" } else { "s" }
+            )
+        };
+        if place.retired_at.is_some() {
+            message.push_str(" — retired");
+        }
+
+        return Ok(Some(ScanResponse {
+            action: ScanAction::Info,
+            session_id: session,
+            location: Some(LocationRef::from(&place)),
+            contents,
+            message,
+            ..Default::default()
+        }));
+    }
+
+    // The label names something that does not exist here, so offer to create it
+    // just as an ordinary unknown scan would.
+    Ok(Some(ScanResponse {
+        action: ScanAction::Unknown,
+        session_id: session,
+        message: format!("Nothing matches '{subject}'"),
+        suggest: suggestion(&subject),
+        ..Default::default()
+    }))
+}
+
+/// Live spools sitting in one location, for an info scan of its label.
+async fn live_contents(state: &AppState, location_id: i64) -> AppResult<Vec<SpoolRef>> {
+    let spools = sqlx::query_as::<_, Spool>(
+        "SELECT * FROM spools
+         WHERE location_id = ? AND retired_at IS NULL
+         ORDER BY short_code",
+    )
+    .bind(location_id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(spools.iter().map(SpoolRef::from).collect())
 }
 
 async fn current_state(
@@ -352,6 +478,8 @@ async fn current_state(
         spool: Some(SpoolRef::from(&spool)),
         from: location.as_ref().map(LocationRef::from),
         to: None,
+        location: None,
+        contents: Vec::new(),
         suggest: None,
     }))
 }

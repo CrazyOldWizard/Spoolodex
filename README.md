@@ -23,7 +23,7 @@ unverified.
 
 | Path | Purpose |
 |---|---|
-| `/scan` | Scan a spool, then a bin. Auto-focuses the input for USB HID scanners; has a mic for spoken questions |
+| `/scan` | Scan a spool, then a bin. Info labels are answered here too; auto-focuses the input for USB HID scanners; has a mic for spoken questions |
 | `/scan/{code}` | Deep link for an NFC tag or QR label — auto-submits the code, then drops it from the URL |
 | `/spools?q=` | Spool list with a search box and mic. Search covers brand, material, colour, notes, codes and barcodes |
 | `/spools/{id_or_code}` | Spool detail: an edit form (catalogue, barcode, photo, or by hand), photo upload, movement history, QR, NFC write, and retire/delete |
@@ -133,6 +133,11 @@ the daily quota.
 `/api/scan` returns `action` as one of `awaiting_bin`, `awaiting_spool`,
 `moved`, `retired`, `unknown`, or `idle`. Sessions live in SQLite with a 5-minute
 TTL, so they survive a restart; a scan of another spool replaces the held one.
+
+`/api/scan` also accepts the `INFO-` payloads printed on info labels, and answers
+them with `action: "info"` — `location` names the place, `contents` lists the
+spools inside it, and no session is opened, replaced or dropped. A spool held for
+a move stays held.
 
 Location kinds are `room`, `shelf`, `bin`, `printer`, and `other`. Codes are
 generated per kind (`BIN-0001`, `PRN-0001`, …) unless supplied. Numbers are
@@ -404,11 +409,26 @@ Two label styles are produced per spool and per location:
   scanner. A laser scanner is a keyboard wedge and cannot read QR, so a label
   for one must be 1D.
 
-`/labels?kind=spool` (or `kind=bin`) renders a print-ready 30-up sheet on Letter
-paper, matching standard address-label stock (2.625" × 1" labels, 0.125"
-gutter). Print at **100% / actual size**; "fit to page" moves every label off its
-die cut. Add `start` and `count` to print a blank numbered range before the
-spools exist.
+`/labels` lists every live spool and location with a tick box for each, so a
+sheet holds only what still needs printing — tick a handful after adding new
+spools, rather than reprinting the whole set. Each row offers two barcodes:
+
+| Tick | Code | Scanning it |
+|---|---|---|
+| **Label** | `SP-0001` | Holds the spool, so the next scan is its new bin |
+| **Info** | `INFO-SP-0001` | Reports which bin holds that spool; moves nothing |
+
+The same pair applies to bins: `BIN-0002` moves a held spool into it, while
+`INFO-BIN-0002` lists what is inside. An info label is a plain printed payload,
+not server state, so it works on a sticker that was printed before the record
+existed. Spools, bins and info labels can share one sheet.
+
+`/labels?kind=spool` (or `kind=bin`) still prints every record of that kind on a
+print-ready 30-up Letter sheet, matching standard address-label stock (2.625" ×
+1" labels, 0.125" gutter). Print at **100% / actual size**; "fit to page" moves
+every label off its die cut. Add `start` and `count` to print a blank numbered
+range before the spools exist, and `codes=SP-0001,INFO-BIN-0002` to print a
+chosen set from a link.
 
 Pre-printed sheets that name things `SPOOL-0001` or `BIN-01` still scan: a code
 that does not match literally is retried in this app's own form (`SP-0001`,

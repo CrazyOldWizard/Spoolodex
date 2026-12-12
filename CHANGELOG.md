@@ -8,6 +8,22 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- **Info labels that only report.** A second barcode per record answers a
+  question instead of starting a move: `INFO-SP-0001` says which bin holds that
+  spool, and `INFO-BIN-0001` lists what is inside the bin. The `INFO-` marker
+  lives in the printed payload, not in server state, so the same sticker works
+  on a pre-printed sheet and nothing has to be remembered between scans. An info
+  scan writes nothing: a spool already held for a move stays held, and its
+  session survives. The scan page shows the answer, the contents as a list, and
+  a link to the record. `/api/scan` reports `action: "info"` with `location` and
+  `contents`.
+- **Pick the labels that go on a sheet.** `/labels` now lists every live spool
+  and location with a tick box for its own label and for its info label, so only
+  the codes that still need printing end up on the paper — add a few spools,
+  print a few labels, instead of reprinting the whole set. Spools, bins and info
+  labels can share a sheet, the selection is de-duplicated, and the result can
+  be linked to with `?codes=SP-0001,INFO-BIN-0002`. `kind=spool`, `kind=bin`,
+  `start` and `count` print the whole set or a blank range as before.
 - **Retire a spool or a bin.** Retirement is the everyday "it's gone" action: the
   row, its photo, its code and its movement history all stay, and scanning the
   sticker reports it as retired instead of offering a move. Deletion is the

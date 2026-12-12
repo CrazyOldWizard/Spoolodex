@@ -44,24 +44,51 @@
     messageEl.textContent = result.message || "";
 
     var detail = "";
+    var contents = null;
     if (action === "moved" && result.to) {
       detail = result.spool.label + " → " + result.to.name + " (" + result.to.short_code + ")";
       if (result.from) detail += " · was in " + result.from.short_code;
+    } else if (action === "info") {
+      // The message already says where the spool is or what the bin holds; the
+      // contents themselves go underneath as a list.
+      contents = result.contents && result.contents.length ? result.contents : null;
     } else if (result.spool) {
       if (result.spool.label) detail = result.spool.label;
       if (result.from) detail += " · from " + result.from.short_code;
       if (result.to && action !== "moved") detail += " · → " + result.to.short_code;
     }
     detailEl.textContent = detail;
+    if (contents) {
+      var list = document.createElement("ul");
+      list.className = "status-contents";
+      contents.forEach(function (item) {
+        var entry = document.createElement("li");
+        entry.textContent = item.short_code + " — " + item.label;
+        list.appendChild(entry);
+      });
+      detailEl.appendChild(list);
+    }
 
     // An unknown code is almost always a label waiting for its record, so offer
-    // to create it with the exact code that was scanned.
+    // to create it with the exact code that was scanned. An info scan gets a
+    // link to the record it just described instead.
     var createEl = document.getElementById("scan-create");
     if (createEl) {
       createEl.innerHTML = "";
       var suggestion = action === "unknown" ? result.suggest : null;
-      if (suggestion && suggestion.code) {
-        var link = document.createElement("a");
+      var link = null;
+      if (action === "info" && result.spool) {
+        link = document.createElement("a");
+        link.className = "button";
+        link.textContent = "Open " + result.spool.short_code;
+        link.href = "/spools/" + encodeURIComponent(result.spool.short_code);
+      } else if (action === "info" && result.location) {
+        link = document.createElement("a");
+        link.className = "button";
+        link.textContent = "Open " + result.location.short_code;
+        link.href = "/locations/" + encodeURIComponent(result.location.short_code);
+      } else if (suggestion && suggestion.code) {
+        link = document.createElement("a");
         link.className = "button";
         link.textContent =
           suggestion.target === "spool"
@@ -75,6 +102,8 @@
               "&kind=" +
               encodeURIComponent(suggestion.kind || "other") +
               "#add-location";
+      }
+      if (link) {
         createEl.appendChild(link);
         createEl.hidden = false;
       } else {
