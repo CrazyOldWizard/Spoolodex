@@ -116,9 +116,11 @@ the daily quota.
 | `PATCH /api/spools/{id_or_code}` | Update; omitted fields are left alone |
 | `DELETE /api/spools/{id_or_code}` | Delete |
 | `POST /api/spools/{id_or_code}/move` | `{"to_location": "BIN-0001"}` |
+| `POST /api/spools/{id_or_code}/retire` · `/restore` | Take a spool out of circulation / put it back |
 | `GET /api/spools/{id_or_code}/history` | Last 10 movements |
 | `GET /api/locations?retired=1` · `POST /api/locations` | List (same `retired` switch) / create |
 | `GET` · `PATCH` · `DELETE /api/locations/{id_or_code}` | Fetch / update / delete (spools are unassigned, not deleted) |
+| `POST /api/locations/{id_or_code}/retire` · `/restore` | Take a bin out of circulation / put it back |
 | `POST /api/scan` | `{"code": "...", "session_id": "..."}` — the core state machine |
 | `GET /api/scan/state?session_id=...` | Restore an in-flight scan after a refresh |
 | `POST /api/scan/reset` | Drop an open session |

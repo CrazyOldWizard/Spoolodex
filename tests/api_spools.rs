@@ -169,3 +169,35 @@ async fn deletes_spool() {
 
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_spool_can_be_retired_and_restored_over_the_api() {
+    let app = TestApp::new().await;
+    let code = app.spool("PLA", "Grey").await;
+
+    let (status, body) = app
+        .post(&format!("/api/spools/{code}/retire"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body["retired_at"].is_string(),
+        "a retired timestamp comes back"
+    );
+
+    let (_, live) = app.get("/api/spools").await;
+    assert!(
+        live.as_array().expect("list").is_empty(),
+        "hidden from the live list"
+    );
+
+    let (status, body) = app
+        .post(&format!("/api/spools/{code}/restore"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["retired_at"].is_null());
+
+    let (_, live) = app.get("/api/spools").await;
+    assert_eq!(live.as_array().expect("list").len(), 1, "back in the list");
+
+    app.cleanup().await;
+}

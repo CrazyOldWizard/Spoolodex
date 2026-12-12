@@ -20,6 +20,8 @@ pub fn router() -> Router<AppState> {
             get(detail).patch(update).delete(delete_spool),
         )
         .route("/spools/{id_or_code}/move", post(move_spool))
+        .route("/spools/{id_or_code}/retire", post(retire_spool))
+        .route("/spools/{id_or_code}/restore", post(restore_spool))
         .route("/spools/{id_or_code}/history", get(history))
         .route("/spools/{id_or_code}/photo", post(upload_photo))
 }
@@ -300,6 +302,30 @@ async fn move_spool(
 
     let moved = repo::find_spool(&state.pool, &spool.id.to_string()).await?;
     Ok(Json(SpoolView::new(moved, Some(&target))))
+}
+
+async fn retire_spool(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> AppResult<Json<SpoolView>> {
+    set_retirement(&state, &id_or_code, true).await
+}
+
+async fn restore_spool(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> AppResult<Json<SpoolView>> {
+    set_retirement(&state, &id_or_code, false).await
+}
+
+async fn set_retirement(
+    state: &AppState,
+    id_or_code: &str,
+    retired: bool,
+) -> AppResult<Json<SpoolView>> {
+    let spool = repo::find_spool(&state.pool, id_or_code).await?;
+    repo::set_spool_retired(&state.pool, spool.id, retired).await?;
+    detail(State(state.clone()), Path(id_or_code.to_string())).await
 }
 
 async fn history(

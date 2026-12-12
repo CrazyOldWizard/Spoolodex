@@ -1,6 +1,6 @@
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
@@ -29,6 +29,8 @@ pub fn router() -> Router<AppState> {
             "/locations/{id_or_code}",
             get(detail).patch(update).delete(delete_location),
         )
+        .route("/locations/{id_or_code}/retire", post(retire_location))
+        .route("/locations/{id_or_code}/restore", post(restore_location))
 }
 
 fn validate_kind(kind: &str) -> AppResult<String> {
@@ -177,6 +179,30 @@ async fn detail(
     Path(id_or_code): Path<String>,
 ) -> AppResult<Json<Location>> {
     Ok(Json(repo::find_location(&state.pool, &id_or_code).await?))
+}
+
+async fn retire_location(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> AppResult<Json<Location>> {
+    set_retirement(&state, &id_or_code, true).await
+}
+
+async fn restore_location(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+) -> AppResult<Json<Location>> {
+    set_retirement(&state, &id_or_code, false).await
+}
+
+async fn set_retirement(
+    state: &AppState,
+    id_or_code: &str,
+    retired: bool,
+) -> AppResult<Json<Location>> {
+    let location = repo::find_location(&state.pool, id_or_code).await?;
+    repo::set_location_retired(&state.pool, location.id, retired).await?;
+    detail(State(state.clone()), Path(id_or_code.to_string())).await
 }
 
 /// Everything the HTML edit form can change. The form always submits every

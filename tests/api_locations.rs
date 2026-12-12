@@ -140,3 +140,32 @@ async fn updates_name_and_kind() {
 
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_location_can_be_retired_and_restored_over_the_api() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    let (status, body) = app
+        .post(&format!("/api/locations/{bin}/retire"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["retired_at"].is_string());
+
+    let (_, live) = app.get("/api/locations").await;
+    assert!(
+        live.as_array().expect("list").is_empty(),
+        "hidden from the tree"
+    );
+
+    let (status, body) = app
+        .post(&format!("/api/locations/{bin}/restore"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["retired_at"].is_null());
+
+    let (_, live) = app.get("/api/locations").await;
+    assert_eq!(live.as_array().expect("list").len(), 1);
+
+    app.cleanup().await;
+}
