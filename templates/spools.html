@@ -31,6 +31,11 @@
   </p>
   {% endif %}
 
+  <p class="muted small">
+    <a href="/labels?kind=spool">Print spool labels</a> ·
+    <a href="/labels?kind=bin">Print bin labels</a>
+  </p>
+
   <details class="card" {% if spools.is_empty() %}open{% endif %}>
     <summary>Add a spool</summary>
 

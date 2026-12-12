@@ -105,6 +105,9 @@ pub fn router() -> Router<AppState> {
         .route("/locations/{id_or_code}", get(location_detail))
         .route("/qr/{code}", get(qr))
         .route("/barcode/{code}", get(barcode))
+        .route("/labels", get(labels))
+        .route("/static/label-spool.png", get(label_spool_png))
+        .route("/static/label-bin.png", get(label_bin_png))
         .route("/images/{file}", get(stored_image))
         .route("/static/app.css", get(css))
         .route("/static/scan.js", get(scan_js))
@@ -467,18 +470,178 @@ async fn location_detail(
     ))
 }
 
+/// A 30-up address-label sheet: 3 across, 10 down, Letter paper.
+///
+/// The geometry is the standard Avery 5160 measurement (and its clones such as
+/// the LLIKED 900): 2.625" x 1" labels, 0.125" horizontal gutter, butt-cut
+/// vertically. Printing to scale on that stock lines up with the die cuts.
+const LABEL_COLUMNS: usize = 3;
+const LABEL_ROWS: usize = 10;
+const LABEL_WIDTH_PT: f64 = 189.0; // 2.625in
+const LABEL_HEIGHT_PT: f64 = 72.0; // 1in
+const LABEL_GAP_X_PT: f64 = 9.0; // 0.125in
+const LABEL_MARGIN_X_PT: f64 = 13.5; // 0.1875in
+const LABEL_MARGIN_Y_PT: f64 = 36.0; // 0.5in
+const LABELS_PER_SHEET: usize = LABEL_COLUMNS * LABEL_ROWS;
+const MAX_LABELS: usize = 300;
+
+#[derive(Debug, Deserialize)]
+pub struct LabelParams {
+    /// `spool`, a location kind (`bin`, `shelf`, …), or `all`.
+    #[serde(default)]
+    kind: Option<String>,
+    /// Print a blank range starting at this number instead of existing records.
+    #[serde(default)]
+    start: Option<u32>,
+    #[serde(default)]
+    count: Option<usize>,
+}
+
+pub struct LabelCell {
+    pub code: String,
+    pub caption: String,
+    pub art: String,
+    pub left: f64,
+    pub top: f64,
+}
+
+#[derive(Template)]
+#[template(path = "labels.html")]
+struct LabelsPage {
+    sheets: Vec<Vec<LabelCell>>,
+    total: usize,
+    kind: String,
+    caption: String,
+}
+
+async fn labels(
+    State(state): State<AppState>,
+    Query(params): Query<LabelParams>,
+) -> AppResult<Html<String>> {
+    let kind = params
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .unwrap_or("spool")
+        .to_ascii_lowercase();
+    let count = params
+        .count
+        .unwrap_or(LABELS_PER_SHEET)
+        .clamp(1, MAX_LABELS);
+
+    let (prefix, caption) = label_series(&kind);
+    let art = match kind.as_str() {
+        "spool" => "/static/label-spool.png",
+        "bin" => "/static/label-bin.png",
+        _ => "",
+    }
+    .to_string();
+
+    let codes: Vec<String> = match params.start {
+        Some(start) => (0..count as u32)
+            .map(|offset| format!("{prefix}-{:04}", start.saturating_add(offset)))
+            .collect(),
+        None if kind == "spool" => {
+            sqlx::query_scalar("SELECT short_code FROM spools ORDER BY short_code LIMIT ?")
+                .bind(count as i64)
+                .fetch_all(&state.pool)
+                .await?
+        }
+        None => {
+            sqlx::query_scalar(
+                "SELECT short_code FROM locations WHERE kind = ? ORDER BY short_code LIMIT ?",
+            )
+            .bind(&kind)
+            .bind(count as i64)
+            .fetch_all(&state.pool)
+            .await?
+        }
+    };
+
+    let total = codes.len();
+    let mut sheets: Vec<Vec<LabelCell>> = Vec::new();
+
+    for (index, code) in codes.into_iter().enumerate() {
+        let slot = index % LABELS_PER_SHEET;
+        if slot == 0 {
+            sheets.push(Vec::with_capacity(LABELS_PER_SHEET));
+        }
+        let column = slot % LABEL_COLUMNS;
+        let row = slot / LABEL_COLUMNS;
+
+        sheets
+            .last_mut()
+            .expect("a sheet was just pushed")
+            .push(LabelCell {
+                code,
+                caption: caption.to_string(),
+                art: art.clone(),
+                left: LABEL_MARGIN_X_PT + column as f64 * (LABEL_WIDTH_PT + LABEL_GAP_X_PT),
+                top: LABEL_MARGIN_Y_PT + row as f64 * LABEL_HEIGHT_PT,
+            });
+    }
+
+    Ok(Html(
+        LabelsPage {
+            sheets,
+            total,
+            kind,
+            caption: caption.to_string(),
+        }
+        .render()?,
+    ))
+}
+
+/// Prefix and human caption for the series a sheet is drawn from.
+fn label_series(kind: &str) -> (&'static str, &'static str) {
+    match kind {
+        "spool" => (repo::SPOOL_PREFIX, "Filament Spool"),
+        other => (
+            repo::location_prefix(other),
+            match other {
+                "bin" => "Storage Bin",
+                "shelf" => "Shelf",
+                "room" => "Room",
+                "printer" => "Printer",
+                _ => "Location",
+            },
+        ),
+    }
+}
+
 /// SVG Code 128 barcode of the bare code, for 1D laser scanners.
 ///
 /// A USB laser scanner is a keyboard wedge and cannot read the QR code above,
 /// so a label printed for one must be 1D. Code 128 set B covers all printable
 /// ASCII, which is everything a short code can contain.
-async fn barcode(Path(code): Path<String>) -> AppResult<Response> {
+#[derive(Debug, Default, Deserialize)]
+pub struct BarcodeParams {
+    /// Bar height in SVG units. Labels ask for a shorter one so the code stays
+    /// wide relative to its height.
+    #[serde(default)]
+    height: Option<u32>,
+    /// Set to `0` to omit the human-readable line under the bars, which labels
+    /// draw themselves.
+    #[serde(default)]
+    text: Option<String>,
+}
+
+async fn barcode(
+    Path(code): Path<String>,
+    Query(params): Query<BarcodeParams>,
+) -> AppResult<Response> {
     let code = code.trim();
     if code.is_empty() || code.len() > 64 {
         return Err(AppError::bad_request("that barcode payload is not usable"));
     }
 
-    let svg = code128_svg(code)?;
+    let bar_height = params.height.unwrap_or(70).clamp(10, 200) as f64;
+    let show_text = !matches!(
+        params.text.as_deref().map(|v| v.trim().to_ascii_lowercase()),
+        Some(ref v) if v == "0" || v == "false" || v == "no" || v == "off"
+    );
+    let svg = code128_svg(code, bar_height, show_text)?;
 
     Ok((
         [
@@ -492,7 +655,7 @@ async fn barcode(Path(code): Path<String>) -> AppResult<Response> {
 
 /// Render `code` as a Code 128 barcode. Bars are drawn from the encoded module
 /// stream so the SVG has no dependency on a raster image stack.
-fn code128_svg(code: &str) -> AppResult<String> {
+fn code128_svg(code: &str, bar_height: f64, show_text: bool) -> AppResult<String> {
     // barcoders needs the character set chosen explicitly: U+0181 selects B.
     let payload = format!("\u{0181}{code}");
     let barcode = barcoders::sym::code128::Code128::new(payload.as_str())
@@ -500,9 +663,9 @@ fn code128_svg(code: &str) -> AppResult<String> {
     let modules = barcode.encode();
 
     const MODULE: f64 = 2.0;
-    const BAR_HEIGHT: f64 = 70.0;
     const QUIET_MODULES: f64 = 10.0;
-    const LABEL_HEIGHT: f64 = 18.0;
+    let bar_height = bar_height.max(10.0);
+    let label_height = if show_text { 18.0 } else { 0.0 };
 
     let mut x = QUIET_MODULES * MODULE;
     let mut bars = String::new();
@@ -516,7 +679,7 @@ fn code128_svg(code: &str) -> AppResult<String> {
             }
             let width = (index - start) as f64 * MODULE;
             bars.push_str(&format!(
-                "<rect x=\"{x:.2}\" y=\"0\" width=\"{width:.2}\" height=\"{BAR_HEIGHT}\" fill=\"#000\"/>"
+                "<rect x=\"{x:.2}\" y=\"0\" width=\"{width:.2}\" height=\"{bar_height}\" fill=\"#000\"/>"
             ));
             x += width;
         } else {
@@ -526,17 +689,24 @@ fn code128_svg(code: &str) -> AppResult<String> {
     }
 
     let total_width = x + QUIET_MODULES * MODULE;
-    let total_height = BAR_HEIGHT + LABEL_HEIGHT;
-    let label = xml_escape(code);
+    let total_height = bar_height + label_height;
+
+    let text = if show_text {
+        format!(
+            "<text x=\"{centre:.2}\" y=\"{text_y:.2}\" text-anchor=\"middle\" \
+             font-family=\"monospace\" font-size=\"13\" fill=\"#000\">{label}</text>",
+            centre = total_width / 2.0,
+            text_y = bar_height + 14.0,
+            label = xml_escape(code),
+        )
+    } else {
+        String::new()
+    };
 
     Ok(format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{total_width:.0}\" \
          height=\"{total_height:.0}\" viewBox=\"0 0 {total_width:.2} {total_height:.2}\">\
-         <rect width=\"100%\" height=\"100%\" fill=\"#fff\"/>{bars}\
-         <text x=\"{centre:.2}\" y=\"{text_y:.2}\" text-anchor=\"middle\" \
-         font-family=\"monospace\" font-size=\"13\" fill=\"#000\">{label}</text></svg>",
-        centre = total_width / 2.0,
-        text_y = BAR_HEIGHT + 14.0,
+         <rect width=\"100%\" height=\"100%\" fill=\"#fff\"/>{bars}{text}</svg>"
     ))
 }
 
@@ -846,6 +1016,25 @@ fn asset(content_type: &'static str, body: &'static str) -> Response {
         body,
     )
         .into_response()
+}
+
+fn asset_bytes(content_type: &'static str, body: &'static [u8]) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+async fn label_spool_png() -> Response {
+    asset_bytes("image/png", include_bytes!("../../static/label-spool.png"))
+}
+
+async fn label_bin_png() -> Response {
+    asset_bytes("image/png", include_bytes!("../../static/label-bin.png"))
 }
 
 async fn css() -> Response {

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}Labels · Spoolodex{% endblock %}
+
+{% block content %}
+<section class="labels-page">
+  <div class="no-print">
+    <h1>{{ caption }} labels <span class="count">{{ total }}</span></h1>
+    <p class="muted small">
+      {{ total }} label{% if total != 1 %}s{% endif %} on
+      {{ sheets.len() }} sheet{% if sheets.len() != 1 %}s{% endif %}.
+      Print at <strong>100% / actual size</strong> — "fit to page" will shift
+      every label off its die cut. Turn off headers and footers.
+    </p>
+    <p class="inline-form">
+      <button type="button" onclick="window.print()">Print</button>
+      <a class="button secondary" href="/labels?kind={{ kind }}&start=1&count=30">Print blank {{ kind }} sheet</a>
+      <a class="button secondary" href="/spools">Back to spools</a>
+    </p>
+  </div>
+
+  {% if total == 0 %}
+  <p class="muted no-print">
+    Nothing to print yet. Create a spool, or print a blank sheet to label in
+    advance.
+  </p>
+  {% endif %}
+
+  {% for sheet in sheets %}
+  <div class="sheet">
+    {% for label in sheet %}
+    <div class="label" style="left: {{ label.left }}pt; top: {{ label.top }}pt">
+      {% if label.art.is_empty() %}
+      {% else %}
+      <img class="label-art" src="{{ label.art }}" alt="" />
+      {% endif %}
+      <div class="label-body">
+        <img class="label-barcode" src="/barcode/{{ label.code }}?height=44&amp;text=0" alt="{{ label.code }}" />
+        <div class="label-caption">{{ label.caption }}</div>
+        <div class="label-code">{{ label.code }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}

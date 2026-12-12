@@ -8,21 +8,39 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- **Printable label sheets.** `/labels?kind=spool` (or `kind=bin`) renders a
+  30-up Letter sheet matching standard address-label stock: 2.625" × 1" labels,
+  0.125" gutter, 3 across by 10 down. Each label carries a Code 128 barcode, a
+  caption, the code, and optional artwork. `start` and `count` print a blank
+  numbered range.
+- **Code 128 barcode output.** `/barcode/{code}` returns an SVG barcode of the
+  bare code. A USB laser scanner cannot read the QR labels, so a label for one
+  has to be 1D. `?height=` and `?text=0` tune it for sheets.
+- **On-device scanner bridge.** With `SCANNER_DEVICE` set, the server reads
+  `/dev/input` itself, collects keystrokes until Enter, and posts the scan to its
+  own API, so a scanner attached to the Pi works with a browser on a phone or
+  laptop. Needs the opt-in systemd drop-in (`ENABLE_SCANNER=1`), since the
+  hardened unit hides `/dev/input`. The scan page polls `/api/scan/last`, so
+  results from any source appear everywhere.
+- **Sub-type on spools.** A material can now carry a sub-type such as Matte or
+  Silk. It is title-cased on the way in, included in the spool label, and part of
+  the full-text index so `matte` finds it.
 - **Filament catalogue.** SpoolmanDB and the Open Filament Database are imported
   and cached in SQLite, so the add form searches tens of thousands of spools
   locally instead of calling out per keystroke. Both publish the same
   Spoolman-compatible JSON, so one importer serves both. `CATALOG_SYNC=off`
   disables it, `CATALOG_REFRESH_HOURS` sets how stale the cache may get, and
   `POST /api/catalog/refresh` forces a pull.
-- **Sub-type on spools.** A material can now carry a sub-type such as Matte or
-  Silk. It is title-cased on the way in, included in the spool label, and part of
-  the full-text index so `matte` finds it.
 - **Simpler add form.** Catalogue search, brand suggestions, a material dropdown,
   colour swatches with an exact-picker escape hatch, and a place to record a
   brand of your own.
 
 ### Fixed
 
+- **Pre-printed label sheets now scan.** Sheets in the wild say `SPOOL-0001` and
+  `BIN-01`; this build generates `SP-0001` and `BIN-0001`. A code that does not
+  match literally is retried in canonical form, while the literal code always
+  wins so a deliberately chosen short code is never shadowed.
 - **The add form can now store a product barcode.** The `barcode` column was
   matched by the scan loop and by search, but `create_spool_form` hardcoded
   `barcode: None`, so the browser could never write one. There is now a

@@ -145,6 +145,119 @@ async fn spool_detail_offers_a_1d_label() {
 }
 
 #[tokio::test]
+async fn a_label_sheet_lays_out_thirty_labels_per_page() {
+    let app = TestApp::new().await;
+    // Four so the fourth lands on the second row.
+    for _ in 0..4 {
+        app.spool("PLA", "Black").await;
+    }
+
+    let (status, body, _) = app.get_raw("/labels?kind=spool").await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert_eq!(
+        body.matches("class=\"label\"").count(),
+        4,
+        "one label per existing spool"
+    );
+    assert!(body.contains("class=\"sheet\""), "a printable sheet");
+    assert!(body.contains("SP-0001"), "codes are shown");
+    assert!(
+        body.contains("/barcode/SP-0001"),
+        "each label carries a 1D code"
+    );
+    assert!(body.contains("label-spool.png"), "spool artwork is used");
+    assert!(body.contains("Filament Spool"), "caption");
+
+    // Avery 5160 geometry: 0.1875in margin, 2.625in + 0.125in pitch.
+    assert!(
+        body.contains("left: 13.5pt; top: 36pt"),
+        "first cell origin"
+    );
+    assert!(body.contains("left: 211.5pt; top: 36pt"), "second column");
+    assert!(body.contains("left: 409.5pt; top: 36pt"), "third column");
+    assert!(body.contains("left: 13.5pt; top: 108pt"), "second row");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_blank_label_range_needs_no_existing_records() {
+    let app = TestApp::new().await;
+
+    let (status, body, _) = app.get_raw("/labels?kind=bin&start=5&count=2").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("BIN-0005"));
+    assert!(body.contains("BIN-0006"));
+    assert!(body.contains("Storage Bin"));
+    assert!(body.contains("label-bin.png"), "bin artwork");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_long_label_run_spans_multiple_sheets() {
+    let app = TestApp::new().await;
+
+    let (status, body, _) = app.get_raw("/labels?kind=spool&start=1&count=31").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body.matches("class=\"sheet\"").count(),
+        2,
+        "31 labels need two sheets"
+    );
+    assert_eq!(body.matches("class=\"label\"").count(), 31);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_spools_page_links_to_the_label_sheets() {
+    let app = TestApp::new().await;
+    app.spool("PLA", "White").await;
+
+    let (status, body, _) = app.get_raw("/spools").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("/labels?kind=spool"));
+    assert!(body.contains("/labels?kind=bin"));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn barcode_height_can_be_shrunk_for_labels() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+
+    let (tall_status, tall, _) = app.get_raw(&format!("/barcode/{spool}")).await;
+    let (short_status, short, _) = app.get_raw(&format!("/barcode/{spool}?height=32")).await;
+
+    assert_eq!(tall_status, StatusCode::OK);
+    assert_eq!(short_status, StatusCode::OK);
+    assert!(
+        tall.contains("height=\"88\""),
+        "default bar height is 70 + 18"
+    );
+    assert!(
+        short.contains("height=\"50\""),
+        "requested bar height is 32 + 18"
+    );
+    assert!(short.contains("<svg"));
+
+    // Labels draw their own caption and code, so the SVG's line is suppressed.
+    let (_, plain, _) = app
+        .get_raw(&format!("/barcode/{spool}?height=44&text=0"))
+        .await;
+    assert!(
+        plain.contains("height=\"44\""),
+        "no space reserved for text"
+    );
+    assert!(!plain.contains("<text"), "no duplicated readable line");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn add_form_stores_the_product_barcode() {
     let app = TestApp::new().await;
 

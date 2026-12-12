@@ -236,5 +236,46 @@ A 1D laser scanner (such as the Tera 4100) emulates a USB keyboard: it types
 the code and presses Enter. Use it on `/scan`, or in the add-spool form's
 sticker-code field to adopt a pre-printed label as the spool's code.
 
-It reads Code 128, Code 39, EAN-13 and UPC-A — **not** QR codes. The QR codes
-Spoolodex generates are for phones and printed bin labels only.
+It reads Code 128, Code 39, EAN-13 and UPC-A — **not** QR codes. Use
+`/labels?kind=spool` to print Code 128 sheets it can read.
+
+### Reading the scanner on the server
+
+A keyboard-wedge scanner types into whichever window has focus **on the machine
+it is plugged into**, so a scanner on the Pi does nothing if you are watching
+Spoolodex from a laptop or phone. Let the server read it instead:
+
+```bash
+# 1. install with the sandbox drop-in (once, or on every upgrade)
+sudo ENABLE_SCANNER=1 bash ./install.sh
+
+# 2. find the device name
+ls /dev/input/by-id/
+
+# 3. point the app at it
+sudo tee -a /srv/spoolodex/data/config.toml <<'EOF'
+scanner_device = "0483_0115"
+EOF
+sudo systemctl restart spoolodex
+
+# 4. confirm it opened
+sudo journalctl -u spoolodex -n 20 --no-pager | grep -i scanner
+```
+
+`scanner_device` accepts a full path, or any fragment of the `/dev/input/by-id`
+name — `0483_0115` is the USB vendor/product pair of a typical scanner. The
+bridge waits for the device, so plugging the scanner in after boot is fine.
+
+Scans then appear on every open `/scan` page within about a second. If you run a
+browser on the Pi itself, the scanner still types into it as well; both paths
+land on the same API.
+
+## Printing labels
+
+`/labels?kind=spool` and `/labels?kind=bin` produce a 30-up Letter sheet laid out
+for standard address-label stock (2.625" × 1", 3 across by 10 down). Print at
+**100% / actual size** — "fit to page" shifts every label off its die cut — and
+turn off browser headers and footers.
+
+Add `&start=1&count=30` to print a blank numbered range before the spools exist,
+so a sheet can be applied as spools are created.

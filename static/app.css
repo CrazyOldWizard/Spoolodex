@@ -547,6 +547,92 @@ code {
   padding: 0.25rem;
 }
 
+/* ---------- printable label sheets ----------
+ *
+ * Geometry matches the 30-up address label stock (Avery 5160 and clones):
+ * 2.625" x 1" labels, 0.125" horizontal gutter, butt-cut vertically.
+ * Positions come from the server in points so print and screen agree.
+ */
+.labels-page .sheet {
+  position: relative;
+  width: 8.5in;
+  height: 11in;
+  margin: 0 auto 1rem;
+  background: #fff;
+  color: #000;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
+}
+
+.labels-page .label {
+  position: absolute;
+  width: 2.625in;
+  height: 1in;
+  box-sizing: border-box;
+  padding: 2pt 3pt;
+  display: flex;
+  align-items: center;
+  gap: 2pt;
+}
+
+.labels-page .label-art {
+  width: 0.34in;
+  height: 0.34in;
+  object-fit: contain;
+  flex: none;
+}
+
+.labels-page .label-body {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.labels-page .label-barcode {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.labels-page .label-caption {
+  font: 700 7pt/1.15 system-ui, sans-serif;
+}
+
+.labels-page .label-code {
+  font: 6.5pt/1.15 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+@media print {
+  @page {
+    size: 8.5in 11in;
+    margin: 0;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background: #fff;
+  }
+
+  .no-print,
+  .nav,
+  .site-header,
+  footer {
+    display: none !important;
+  }
+
+  .labels-page .sheet {
+    margin: 0;
+    box-shadow: none;
+    page-break-after: always;
+  }
+
+  .labels-page .sheet:last-of-type {
+    page-break-after: auto;
+  }
+}
+
 /* Photos */
 .photo-block {
   margin: 0.75rem 0;

@@ -236,6 +236,7 @@ Precedence: environment variables → `$DATA_DIR/config.toml` → defaults.
 | `BARCODE_LOOKUP` | `on` | `off` disables the UPCitemdb / Open Food Facts pipeline |
 | `CATALOG_SYNC` | `on` | `off` disables the filament catalogue import |
 | `CATALOG_REFRESH_HOURS` | `24` | How stale the cached catalogue may get before a background refresh |
+| `SCANNER_DEVICE` | — | Enable the on-device barcode scanner bridge: a device path, or a fragment of a `/dev/input/by-id` name such as `0483_0115` |
 | `VISION_PROVIDER` | `none` | `none` or `openai`                    |
 | `OPENAI_API_KEY` | —   | Secret, environment-only; required by `VISION_PROVIDER=openai` |
 | `VISION_MODEL` | `gpt-4o-mini` | Any chat model that accepts images |
@@ -383,6 +384,52 @@ scripts/       package.ps1 (build release artifacts)
 docs/          Pi install guide
 plugins.example/ documented phase-2 webhook contract
 ```
+
+## Labels and scanning
+
+Two label styles are produced per spool and per location:
+
+- `/qr/{code}` — a QR code encoding the deep link, for a phone camera.
+- `/barcode/{code}` — a Code 128 barcode of the bare code, for a USB laser
+  scanner. A laser scanner is a keyboard wedge and cannot read QR, so a label
+  for one must be 1D.
+
+`/labels?kind=spool` (or `kind=bin`) renders a print-ready 30-up sheet on Letter
+paper, matching standard address-label stock (2.625" × 1" labels, 0.125"
+gutter). Print at **100% / actual size**; "fit to page" moves every label off its
+die cut. Add `start` and `count` to print a blank numbered range before the
+spools exist.
+
+Pre-printed sheets that name things `SPOOL-0001` or `BIN-01` still scan: a code
+that does not match literally is retried in this app's own form (`SP-0001`,
+`BIN-0001`). The literal code always wins, so a short code you chose yourself is
+never shadowed.
+
+### Scanning with a USB scanner
+
+A USB barcode scanner types into whichever window has focus on the machine it is
+plugged into, so one attached to the server cannot reach a browser on a phone or
+laptop. Set `SCANNER_DEVICE` to let the server read the scanner itself:
+
+```toml
+# $DATA_DIR/config.toml
+scanner_device = "0483_0115"   # any fragment of the /dev/input/by-id name
+```
+
+The service reads `/dev/input` directly, collects keystrokes until Enter, and
+posts the scan to its own API. Every open `/scan` page picks it up within about
+a second, so the scanner can stay on the Pi while you watch from anywhere.
+
+`/dev/input` is hidden by the unit's sandbox, so this needs the drop-in:
+
+```bash
+# from the extracted tarball
+sudo ENABLE_SCANNER=1 bash ./install.sh
+```
+
+Without it the bridge logs that it is waiting and never sees a keypress.
+Scanner keystrokes are also delivered normally to any local desktop session, so
+if a browser is running on the Pi itself the scan arrives both ways.
 
 ## Filament data
 
