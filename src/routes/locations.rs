@@ -168,6 +168,48 @@ async fn detail(
     Ok(Json(repo::find_location(&state.pool, &id_or_code).await?))
 }
 
+/// Everything the HTML edit form can change. The form always submits every
+/// field, so a blank optional value means "clear it" rather than "leave alone".
+#[derive(Debug, Deserialize)]
+pub struct LocationEditForm {
+    pub name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub nfc_uid: Option<String>,
+}
+
+/// Shared by the JSON endpoint and the HTML form handler.
+///
+/// The sticker code is fixed: printed labels and NFC tags already point at it.
+pub async fn apply_location_edit(
+    state: &AppState,
+    id_or_code: &str,
+    form: LocationEditForm,
+) -> AppResult<String> {
+    let location = repo::find_location(&state.pool, id_or_code).await?;
+
+    let name = form.name.trim();
+    if name.is_empty() {
+        return Err(AppError::bad_request("name is required"));
+    }
+
+    let kind = validate_kind(&form.kind)?;
+    let parent = resolve_parent(state, &form.parent, Some(location.id)).await?;
+
+    sqlx::query("UPDATE locations SET name = ?, kind = ?, parent_id = ?, nfc_uid = ? WHERE id = ?")
+        .bind(name)
+        .bind(&kind)
+        .bind(parent.as_ref().map(|p| p.id))
+        .bind(clean(&form.nfc_uid))
+        .bind(location.id)
+        .execute(&state.pool)
+        .await?;
+
+    Ok(location.short_code)
+}
+
 async fn update(
     State(state): State<AppState>,
     Path(id_or_code): Path<String>,

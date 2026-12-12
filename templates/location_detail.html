@@ -7,6 +7,11 @@
 <section>
   <p class="crumb"><a href="/locations">← All locations</a></p>
 
+  {% if error.is_empty() %}
+  {% else %}
+  <p class="error">{{ error }}</p>
+  {% endif %}
+
   <h1>
     {{ name }}
     <span class="count"><code>{{ short_code }}</code> · <span class="chip">{{ kind }}</span></span>
@@ -19,6 +24,44 @@
     <dt>Spools here</dt>
     <dd>{{ spools.len() }}</dd>
   </dl>
+
+  <div class="card">
+    <h2>Edit this location</h2>
+    <form method="post" action="/locations/{{ short_code }}/edit" class="grid-form" id="edit-location">
+      <label class="wide">
+        Name
+        <input name="name" value="{{ name }}" required placeholder="Shelf 2 / Bin A1" />
+      </label>
+      <label>
+        Kind
+        <select name="kind">
+          {% for kind_option in kinds %}
+          <option value="{{ kind_option.name }}" {% if kind_option.selected %}selected{% endif %}>{{ kind_option.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        Parent (optional)
+        <select name="parent">
+          <option value="">— none —</option>
+          {% for option in parent_options %}
+          <option value="{{ option.code }}" {% if option.selected %}selected{% endif %}>{{ option.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="wide">
+        NFC tag UID (optional)
+        <input name="nfc_uid" value="{{ nfc_uid }}" placeholder="04:a2:1b" />
+      </label>
+      <div class="wide">
+        <button type="submit">Save changes</button>
+      </div>
+    </form>
+    <p class="muted small">
+      The code <code>{{ short_code }}</code> is fixed — printed labels and NFC
+      tags already point at it.
+    </p>
+  </div>
 
   <div class="card">
     <h2>Tag this location</h2>

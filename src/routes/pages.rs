@@ -13,7 +13,7 @@ use crate::error::{AppError, AppResult};
 use crate::events::Event;
 use crate::models::{Location, NewLocation, NewSpool, Spool, LOCATION_KINDS};
 use crate::repo;
-use crate::routes::locations::insert_location;
+use crate::routes::locations::{apply_location_edit, insert_location, LocationEditForm};
 use crate::routes::spools::{clean, insert_spool, normalize_hex};
 use crate::routes::AppState;
 
@@ -106,6 +106,7 @@ pub fn router() -> Router<AppState> {
         .route("/locations", get(locations_page))
         .route("/locations/new", post(create_location_form))
         .route("/locations/{id_or_code}", get(location_detail))
+        .route("/locations/{id_or_code}/edit", post(edit_location_form))
         .route("/qr/{code}", get(qr))
         .route("/barcode/{code}", get(barcode))
         .route("/labels", get(labels))
@@ -203,8 +204,12 @@ struct LocationDetailPage {
     name: String,
     kind: String,
     parent: String,
+    nfc_uid: String,
     spools: Vec<SpoolCard>,
     scan_path: String,
+    error: String,
+    kinds: Vec<LocationKindOption>,
+    parent_options: Vec<LocationOption>,
 }
 
 /// Flattened so templates never have to deal with `Option`.
@@ -515,6 +520,7 @@ fn describe_location(id: Option<i64>, locations: &HashMap<i64, Location>) -> Str
 async fn location_detail(
     State(state): State<AppState>,
     Path(id_or_code): Path<String>,
+    Query(params): Query<PageParams>,
 ) -> AppResult<Html<String>> {
     let location = repo::find_location(&state.pool, &id_or_code).await?;
     let locations = repo::location_map(&state.pool).await?;
@@ -525,11 +531,23 @@ async fn location_detail(
     .fetch_all(&state.pool)
     .await?;
 
-    let parent = location
-        .parent_id
-        .and_then(|id| locations.get(&id))
+    let parent_location = location.parent_id.and_then(|id| locations.get(&id));
+    let parent = parent_location
         .map(|parent| format!("{} ({})", parent.name, parent.short_code))
         .unwrap_or_default();
+
+    // Offering these as parents would build a cycle, so they are left out.
+    let blocked = self_and_descendants(&locations, location.id);
+    let mut parent_options: Vec<LocationOption> = locations
+        .values()
+        .filter(|candidate| !blocked.contains(&candidate.id))
+        .map(|candidate| LocationOption {
+            code: candidate.short_code.clone(),
+            label: format!("{} — {}", candidate.short_code, candidate.name),
+            selected: Some(candidate.id) == location.parent_id,
+        })
+        .collect();
+    parent_options.sort_by(|a, b| a.code.cmp(&b.code));
 
     Ok(Html(
         LocationDetailPage {
@@ -537,14 +555,49 @@ async fn location_detail(
             name: location.name.clone(),
             kind: location.kind.clone(),
             parent,
+            nfc_uid: location.nfc_uid.clone().unwrap_or_default(),
             spools: contents
                 .iter()
                 .map(|spool| spool_card(spool, &locations))
                 .collect(),
             scan_path: format!("/scan/{}", location.short_code),
+            error: params.error.unwrap_or_default(),
+            kinds: LOCATION_KINDS
+                .iter()
+                .map(|name| LocationKindOption {
+                    name,
+                    selected: *name == location.kind,
+                })
+                .collect(),
+            parent_options,
         }
         .render()?,
     ))
+}
+
+/// The location and everything beneath it, which is exactly the set that cannot
+/// be its own parent.
+fn self_and_descendants(
+    locations: &HashMap<i64, Location>,
+    root: i64,
+) -> std::collections::HashSet<i64> {
+    let mut children: HashMap<i64, Vec<i64>> = HashMap::new();
+    for location in locations.values() {
+        if let Some(parent) = location.parent_id {
+            children.entry(parent).or_default().push(location.id);
+        }
+    }
+
+    let mut found = std::collections::HashSet::from([root]);
+    let mut pending = vec![root];
+    while let Some(id) = pending.pop() {
+        for child in children.get(&id).into_iter().flatten() {
+            if found.insert(*child) {
+                pending.push(*child);
+            }
+        }
+    }
+    found
 }
 
 /// A 30-up address-label sheet: 3 across, 10 down, Letter paper.
@@ -1151,6 +1204,17 @@ async fn create_location_form(
     match insert_location(&state, body).await {
         Ok(_) => Redirect::to("/locations"),
         Err(error) => form_error("/locations", &error),
+    }
+}
+
+async fn edit_location_form(
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+    Form(form): Form<LocationEditForm>,
+) -> Redirect {
+    match apply_location_edit(&state, &id_or_code, form).await {
+        Ok(short_code) => Redirect::to(&format!("/locations/{short_code}")),
+        Err(error) => form_error(&format!("/locations/{id_or_code}"), &error),
     }
 }
 

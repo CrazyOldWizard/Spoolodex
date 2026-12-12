@@ -8,6 +8,11 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- **Edit an existing location.** The bin page now carries an edit form for the
+  name, kind, parent and NFC tag — so `BIN-0003` can become "Shelf 2 / Bin A1"
+  without touching the database. Its code is fixed, because printed labels and
+  NFC tags already point at it. The parent picker leaves out the location and
+  everything beneath it, since those choices would build a cycle.
 - **Edit an existing spool.** The spool page now carries an edit form with the
   same four ways to fill it in as adding one — Catalogue search, barcode lookup,
   photo recognition, or by hand — plus remaining weight, diameter and location.

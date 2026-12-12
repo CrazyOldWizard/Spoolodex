@@ -558,6 +558,129 @@ async fn location_detail_lists_its_contents() {
 }
 
 #[tokio::test]
+async fn the_location_page_offers_an_edit_form() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    let (status, body, _) = app.get_raw(&format!("/locations/{bin}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains(&format!("action=\"/locations/{bin}/edit\"")),
+        "edit form posts to the location"
+    );
+    assert!(body.contains("value=\"Bin A1\""), "name is prefilled");
+    assert!(body.contains("name=\"nfc_uid\""), "tag id editable");
+    assert!(
+        body.contains("is fixed"),
+        "the printed code is called out as immutable"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn editing_a_location_renames_it_without_touching_the_code() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    let status = app
+        .post_form(
+            &format!("/locations/{bin}/edit"),
+            &[
+                ("name", "  Shelf 2 / Bin A1  "),
+                ("kind", "shelf"),
+                ("parent", ""),
+                ("nfc_uid", ""),
+            ],
+        )
+        .await;
+    assert!(status.is_redirection(), "form posts redirect: {status}");
+
+    let (_, body) = app.get(&format!("/api/locations/{bin}")).await;
+    assert_eq!(body["name"], "Shelf 2 / Bin A1", "name is trimmed and kept");
+    assert_eq!(body["kind"], "shelf");
+    assert_eq!(body["short_code"], bin, "the printed code cannot change");
+    assert!(body["nfc_uid"].is_null(), "a blank tag clears it");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn editing_a_location_rejects_an_empty_name() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    let status = app
+        .post_form(
+            &format!("/locations/{bin}/edit"),
+            &[("name", "   "), ("kind", "bin")],
+        )
+        .await;
+    assert!(status.is_redirection(), "errors redirect back");
+
+    let (_, body) = app.get(&format!("/api/locations/{bin}")).await;
+    assert_eq!(body["name"], "Bin A1", "the location is untouched");
+
+    let (status, page, _) = app
+        .get_raw(&format!("/locations/{bin}?error=name%20is%20required"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("name is required"), "the error is shown");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_location_cannot_be_its_own_or_its_childs_child() {
+    let app = TestApp::new().await;
+    let shelf = app.location("Shelf 2", "shelf").await;
+    let (status, created) = app
+        .post(
+            "/api/locations",
+            serde_json::json!({ "name": "Bin A1", "kind": "bin", "parent": shelf }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "create child: {created}");
+    let bin = created["short_code"]
+        .as_str()
+        .expect("short_code")
+        .to_string();
+
+    // The child is preselected as the current parent, and the shelf cannot
+    // offer itself or its own child without building a cycle.
+    let (_, child_page, _) = app.get_raw(&format!("/locations/{bin}")).await;
+    assert!(
+        child_page.contains(&format!("<option value=\"{shelf}\" selected>")),
+        "current parent is selected"
+    );
+    let (_, shelf_page, _) = app.get_raw(&format!("/locations/{shelf}")).await;
+    assert!(
+        !shelf_page.contains(&format!("<option value=\"{shelf}\"")),
+        "self is not offered as a parent"
+    );
+    assert!(
+        !shelf_page.contains(&format!("<option value=\"{bin}\"")),
+        "a child is not offered as a parent"
+    );
+
+    for (target, parent) in [(&shelf, &shelf), (&shelf, &bin)] {
+        app.post_form(
+            &format!("/locations/{target}/edit"),
+            &[("name", "Shelf 2"), ("kind", "shelf"), ("parent", parent)],
+        )
+        .await;
+
+        let (_, body) = app.get(&format!("/api/locations/{shelf}")).await;
+        assert!(
+            body["parent_id"].is_null(),
+            "rejected: {target} cannot sit under {parent}"
+        );
+    }
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn qr_endpoint_returns_svg() {
     let app = TestApp::new().await;
     let spool = app.spool("PLA", "Red").await;
