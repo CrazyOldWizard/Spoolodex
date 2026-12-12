@@ -51,6 +51,12 @@ POST {{base}}/api/spools/SP-0001/retire
 ### Put it back
 POST {{base}}/api/spools/SP-0001/restore
 
+### Retire a bin - ask what happens to the spools inside
+POST {{base}}/api/locations/BIN-0001/retire?contents=keep
+
+### or take them out and leave them unassigned
+POST {{base}}/api/locations/BIN-0001/retire?contents=unassign
+
 ### Scan a spool — returns action "awaiting_bin" plus a session_id
 POST {{base}}/api/scan
 Content-Type: application/json

@@ -184,8 +184,66 @@ async fn detail(
 async fn retire_location(
     State(state): State<AppState>,
     Path(id_or_code): Path<String>,
+    Query(params): Query<RetireParams>,
 ) -> AppResult<Json<Location>> {
-    set_retirement(&state, &id_or_code, true).await
+    let contents = match params.contents.as_deref() {
+        Some(value) => RetireContents::parse(value)?,
+        // A caller that says nothing gets the conservative answer: the bin is
+        // retired, its stock is left exactly where it is.
+        None => RetireContents::Keep,
+    };
+
+    let location = repo::find_location(&state.pool, &id_or_code).await?;
+    retire(&state, &location, contents).await?;
+    detail(State(state.clone()), Path(id_or_code)).await
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct RetireParams {
+    /// `keep` (default), `retire`, or `unassign`.
+    #[serde(default)]
+    contents: Option<String>,
+}
+
+/// What retiring a location does with the spools inside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetireContents {
+    /// Leave them assigned to the retired bin — they are still physically there.
+    Keep,
+    Retire,
+    Unassign,
+}
+
+impl RetireContents {
+    pub fn parse(value: &str) -> AppResult<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "keep" | "" => Ok(Self::Keep),
+            "retire" => Ok(Self::Retire),
+            "unassign" => Ok(Self::Unassign),
+            other => Err(AppError::bad_request(format!(
+                "contents must be keep, retire, or unassign, not '{other}'"
+            ))),
+        }
+    }
+}
+
+/// Retire a location, dealing with its contents first.
+pub async fn retire(
+    state: &AppState,
+    location: &Location,
+    contents: RetireContents,
+) -> AppResult<()> {
+    match contents {
+        RetireContents::Keep => {}
+        RetireContents::Retire => {
+            repo::retire_spools_in(&state.pool, location.id).await?;
+        }
+        RetireContents::Unassign => {
+            repo::unassign_spools_in(&state.pool, location.id, "retire").await?;
+        }
+    }
+
+    repo::set_location_retired(&state.pool, location.id, true).await
 }
 
 async fn restore_location(

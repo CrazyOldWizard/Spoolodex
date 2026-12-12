@@ -13,7 +13,9 @@ use crate::error::{AppError, AppResult};
 use crate::events::Event;
 use crate::models::{Location, NewLocation, NewSpool, Spool, LOCATION_KINDS};
 use crate::repo;
-use crate::routes::locations::{apply_location_edit, insert_location, LocationEditForm};
+use crate::routes::locations::{
+    apply_location_edit, insert_location, LocationEditForm, RetireContents,
+};
 use crate::routes::spools::{clean, insert_spool, normalize_hex};
 use crate::routes::AppState;
 
@@ -229,6 +231,8 @@ struct LocationDetailPage {
     parent_options: Vec<LocationOption>,
     /// Empty unless the location is retired.
     retired_at: String,
+    /// Renders the "what about its spools?" prompt.
+    choose_contents: bool,
 }
 
 /// Flattened so templates never have to deal with `Option`.
@@ -274,6 +278,9 @@ pub struct PageParams {
     /// `?retired=1` lists retired records instead of live ones.
     #[serde(default)]
     retired: Option<String>,
+    /// `?choose=contents` asks what to do with a bin's spools before retiring it.
+    #[serde(default)]
+    choose: Option<String>,
 }
 
 /// One place decides what counts as "show me the retired ones", because the
@@ -654,6 +661,7 @@ async fn location_detail(
                 .collect(),
             parent_options,
             retired_at: location.retired_at.clone().unwrap_or_default(),
+            choose_contents: matches!(params.choose.as_deref(), Some("contents")),
         }
         .render()?,
     ))
@@ -1350,11 +1358,55 @@ async fn delete_spool_form(
 async fn retire_location_form(
     State(state): State<AppState>,
     Path(id_or_code): Path<String>,
+    Form(form): Form<RetireLocationForm>,
 ) -> Redirect {
-    match set_location_retired(&state, &id_or_code, true).await {
-        Ok(short_code) => Redirect::to(&format!("/locations/{short_code}")),
+    match apply_location_retire(&state, &id_or_code, form.contents.as_deref()).await {
+        Ok(RetireOutcome::Ask(short_code)) => {
+            Redirect::to(&format!("/locations/{short_code}?choose=contents"))
+        }
+        Ok(RetireOutcome::Done(short_code)) => Redirect::to(&format!("/locations/{short_code}")),
         Err(error) => form_error(&format!("/locations/{id_or_code}"), &error),
     }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct RetireLocationForm {
+    /// Picked on the prompt that appears when the bin still holds spools.
+    #[serde(default)]
+    contents: Option<String>,
+}
+
+enum RetireOutcome {
+    /// The bin still holds spools and nobody said what should happen to them.
+    Ask(String),
+    Done(String),
+}
+
+async fn apply_location_retire(
+    state: &AppState,
+    id_or_code: &str,
+    contents: Option<&str>,
+) -> AppResult<RetireOutcome> {
+    let location = repo::find_location(&state.pool, id_or_code).await?;
+
+    let chosen = match contents.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => Some(RetireContents::parse(value)?),
+        None => None,
+    };
+
+    let contents = match chosen {
+        Some(contents) => contents,
+        None => {
+            // A bin that still holds stock is a decision, not a click.
+            if repo::live_spool_count(&state.pool, location.id).await? > 0 {
+                return Ok(RetireOutcome::Ask(location.short_code));
+            }
+            RetireContents::Keep
+        }
+    };
+
+    crate::routes::locations::retire(state, &location, contents).await?;
+    Ok(RetireOutcome::Done(location.short_code))
 }
 
 async fn restore_location_form(

@@ -938,3 +938,145 @@ async fn a_bin_under_a_retired_shelf_is_still_listed() {
 
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn retiring_a_full_bin_asks_before_touching_its_spools() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+    let spool = app.spool("PLA", "Grey").await;
+    app.post(
+        &format!("/api/spools/{spool}/move"),
+        serde_json::json!({ "to_location": bin }),
+    )
+    .await;
+
+    app.post_form(&format!("/locations/{bin}/retire"), &[])
+        .await;
+
+    // Nothing happened yet: the bin is live and the spool is still in it.
+    let (status, bin_body) = app.get(&format!("/api/locations/{bin}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        bin_body["retired_at"].is_null(),
+        "the bin waits for an answer"
+    );
+
+    let (_, page, _) = app
+        .get_raw(&format!("/locations/{bin}?choose=contents"))
+        .await;
+    assert!(
+        page.contains("Retire the spools too"),
+        "offers retiring them"
+    );
+    assert!(
+        page.contains("value=\"unassign\""),
+        "offers taking them out"
+    );
+    assert!(page.contains("value=\"keep\""), "offers leaving them");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn retiring_a_full_bin_can_retire_its_spools() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+    let spool = app.spool("PLA", "Grey").await;
+    app.post(
+        &format!("/api/spools/{spool}/move"),
+        serde_json::json!({ "to_location": bin }),
+    )
+    .await;
+
+    app.post_form(
+        &format!("/locations/{bin}/retire"),
+        &[("contents", "retire")],
+    )
+    .await;
+
+    let (_, spool_body) = app.get(&format!("/api/spools/{spool}")).await;
+    assert!(
+        spool_body["retired_at"].is_string(),
+        "the spool went with the bin"
+    );
+    assert_eq!(
+        spool_body["location_code"], bin,
+        "but it stays recorded in the bin it was in"
+    );
+
+    let (_, live) = app.get("/api/spools").await;
+    assert!(live.as_array().expect("list").is_empty());
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn retiring_a_full_bin_can_unassign_its_spools() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+    let spool = app.spool("PLA", "Grey").await;
+    app.post(
+        &format!("/api/spools/{spool}/move"),
+        serde_json::json!({ "to_location": bin }),
+    )
+    .await;
+
+    app.post_form(
+        &format!("/locations/{bin}/retire"),
+        &[("contents", "unassign")],
+    )
+    .await;
+
+    let (_, spool_body) = app.get(&format!("/api/spools/{spool}")).await;
+    assert!(
+        spool_body["location_code"].is_null(),
+        "taken out of the bin"
+    );
+    assert!(
+        spool_body["retired_at"].is_null(),
+        "the spool itself stays in circulation"
+    );
+
+    // The spool's history explains why it left.
+    let (_, history) = app.get(&format!("/api/spools/{spool}/history")).await;
+    let movements = history["movements"].as_array().expect("movements");
+    assert_eq!(movements[0]["source"], "retire");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn retiring_a_full_bin_can_leave_its_spools_alone() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+    let spool = app.spool("PLA", "Grey").await;
+    app.post(
+        &format!("/api/spools/{spool}/move"),
+        serde_json::json!({ "to_location": bin }),
+    )
+    .await;
+
+    app.post_form(&format!("/locations/{bin}/retire"), &[("contents", "keep")])
+        .await;
+
+    let (_, spool_body) = app.get(&format!("/api/spools/{spool}")).await;
+    assert_eq!(spool_body["location_code"], bin, "still where it was");
+    assert!(spool_body["retired_at"].is_null());
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn retiring_an_empty_bin_needs_no_choice() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    app.post_form(&format!("/locations/{bin}/retire"), &[])
+        .await;
+
+    let (status, body) = app.get(&format!("/api/locations/{bin}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["retired_at"].is_string(), "retired straight away");
+
+    app.cleanup().await;
+}

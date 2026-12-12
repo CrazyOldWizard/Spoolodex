@@ -169,3 +169,51 @@ async fn a_location_can_be_retired_and_restored_over_the_api() {
 
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn the_api_can_choose_what_a_retired_bin_does_with_its_spools() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+    let spool = app.spool("PLA", "Grey").await;
+    app.post(
+        &format!("/api/spools/{spool}/move"),
+        serde_json::json!({ "to_location": bin }),
+    )
+    .await;
+
+    // Saying nothing is the conservative default: stock stays put.
+    let (status, body) = app
+        .post(&format!("/api/locations/{bin}/retire"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["retired_at"].is_string());
+    let (_, spool_body) = app.get(&format!("/api/spools/{spool}")).await;
+    assert_eq!(spool_body["location_code"], bin);
+
+    app.post(&format!("/api/locations/{bin}/restore"), json!({}))
+        .await;
+
+    let (status, _) = app
+        .post(
+            &format!("/api/locations/{bin}/retire?contents=unassign"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, spool_body) = app.get(&format!("/api/spools/{spool}")).await;
+    assert!(spool_body["location_code"].is_null(), "emptied on request");
+
+    let (status, _) = app
+        .post(
+            &format!("/api/locations/{bin}/retire?contents=purge"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "an unknown choice is refused"
+    );
+
+    app.cleanup().await;
+}

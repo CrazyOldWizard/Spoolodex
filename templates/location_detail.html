@@ -25,6 +25,28 @@
   </p>
   {% endif %}
 
+  {% if choose_contents %}
+  <div class="card danger">
+    <h2>Retire {{ short_code }}?</h2>
+    <p class="muted">
+      {{ spools.len() }} spool(s) are still in {{ name }}. Nothing has changed yet —
+      pick what should happen to them.
+    </p>
+    <form method="post" action="/locations/{{ short_code }}/retire" class="choice-row">
+      <button type="submit" name="contents" value="retire">
+        Retire the spools too
+      </button>
+      <button type="submit" name="contents" value="unassign" class="secondary">
+        Take them out of {{ short_code }} — leave them unassigned
+      </button>
+      <button type="submit" name="contents" value="keep" class="secondary">
+        Leave them in {{ short_code }}
+      </button>
+    </form>
+    <p class="muted small"><a href="/locations/{{ short_code }}">Cancel</a></p>
+  </div>
+  {% endif %}
+
   <dl class="facts">
     <dt>Parent</dt>
     <dd>{% if parent.is_empty() %}<span class="muted">—</span>{% else %}{{ parent }}{% endif %}</dd>

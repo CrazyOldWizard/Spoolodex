@@ -15,9 +15,13 @@ All notable changes are recorded here. The format follows
   undone. Either way a code is never handed out twice — numbers come from a
   high-water mark in `settings`, not `MAX(short_code) + 1`, so an old sticker can
   never quietly start pointing at a new record. A location that still holds
-  spools, or has locations beneath it, refuses to be deleted. Both are available
-  over the JSON API too: `POST /api/spools/{code}/retire` and `/restore`, and the
-  same pair for locations.
+  spools, or has locations beneath it, refuses to be deleted. Retiring a bin that
+  still holds spools asks what to do with them — retire them too, take them out
+  and leave them unassigned, or leave them in the retired bin — since none of
+  those is a safe default. Both are available over the JSON API too:
+  `POST /api/spools/{code}/retire` and `/restore`, and the same pair for
+  locations, where `?contents=keep|retire|unassign` answers the question and
+  defaults to `keep`.
 - **Edit an existing location.** The bin page now carries an edit form for the
   name, kind, parent and NFC tag — so `BIN-0003` can become "Shelf 2 / Bin A1"
   without touching the database. Its code is fixed, because printed labels and

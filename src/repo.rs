@@ -240,6 +240,60 @@ pub async fn set_location_retired(pool: &SqlitePool, id: i64, retired: bool) -> 
     Ok(())
 }
 
+/// Spools still in circulation inside a location.
+pub async fn live_spool_count(pool: &SqlitePool, location_id: i64) -> AppResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM spools WHERE location_id = ? AND retired_at IS NULL",
+    )
+    .bind(location_id)
+    .fetch_one(pool)
+    .await?)
+}
+
+/// Retire every live spool in a location, leaving it assigned so restoring the
+/// bin puts them back where they were.
+pub async fn retire_spools_in(pool: &SqlitePool, location_id: i64) -> AppResult<u64> {
+    let retired = sqlx::query(
+        "UPDATE spools
+         SET retired_at = datetime('now'), updated_at = datetime('now')
+         WHERE location_id = ? AND retired_at IS NULL",
+    )
+    .bind(location_id)
+    .execute(pool)
+    .await?;
+
+    Ok(retired.rows_affected())
+}
+
+/// Empty a location, recording each spool's departure so its history explains
+/// why it is no longer in that bin.
+pub async fn unassign_spools_in(
+    pool: &SqlitePool,
+    location_id: i64,
+    source: &str,
+) -> AppResult<u64> {
+    let mut tx = pool.begin().await?;
+
+    let ids: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM spools WHERE location_id = ? AND retired_at IS NULL")
+            .bind(location_id)
+            .fetch_all(&mut *tx)
+            .await?;
+
+    for id in &ids {
+        sqlx::query(
+            "UPDATE spools SET location_id = NULL, updated_at = datetime('now') WHERE id = ?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        record_move(&mut tx, *id, Some(location_id), None, source).await?;
+    }
+
+    tx.commit().await?;
+    Ok(ids.len() as u64)
+}
+
 pub async fn record_move(
     conn: &mut SqliteConnection,
     spool_id: i64,

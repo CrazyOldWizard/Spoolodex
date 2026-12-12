@@ -120,7 +120,7 @@ the daily quota.
 | `GET /api/spools/{id_or_code}/history` | Last 10 movements |
 | `GET /api/locations?retired=1` · `POST /api/locations` | List (same `retired` switch) / create |
 | `GET` · `PATCH` · `DELETE /api/locations/{id_or_code}` | Fetch / update / delete (spools are unassigned, not deleted) |
-| `POST /api/locations/{id_or_code}/retire` · `/restore` | Take a bin out of circulation / put it back |
+| `POST /api/locations/{id_or_code}/retire` · `/restore` | Take a bin out of circulation / put it back; `?contents=keep` (default), `retire`, or `unassign` decides what happens to the spools inside |
 | `POST /api/scan` | `{"code": "...", "session_id": "..."}` — the core state machine |
 | `GET /api/scan/state?session_id=...` | Restore an in-flight scan after a refresh |
 | `POST /api/scan/reset` | Drop an open session |
@@ -139,6 +139,11 @@ generated per kind (`BIN-0001`, `PRN-0001`, …) unless supplied. Numbers are
 handed out from a high-water mark kept in the `settings` table, so a deleted
 spool or bin never frees its code — a sticker on a shelf must not silently
 become a different record.
+
+Retiring a bin that still holds spools asks what should happen to them, because
+there is no safe default: **retire the spools too**, **take them out and leave
+them unassigned**, or **leave them in the retired bin** (they are still
+physically there). Over the API the default is the conservative one, `keep`.
 
 ### Deliberate deviations from PLAN.md
 

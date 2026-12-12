@@ -325,6 +325,20 @@ button.danger {
   max-width: 12rem;
 }
 
+/* Choices are stacked: on a phone they are full-width taps, not a row of slivers. */
+.choice-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0.75rem 0;
+}
+
+.choice-row button {
+  width: 100%;
+  text-align: left;
+}
+
 code {
   font-family: ui-monospace, Menlo, Consolas, monospace;
   color: var(--accent);
