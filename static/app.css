@@ -717,6 +717,13 @@ code {
   height: auto;
 }
 
+/* The art takes a bite out of the body's left, so reserve the same width on the
+ * right: otherwise the barcode and its words centre on the gap beside the art
+ * instead of on the die cut's middle. */
+.labels-page .label-art + .label-body {
+  margin-right: calc(0.34in + 2pt);
+}
+
 .labels-page .label-caption {
   font: 700 7pt/1.15 system-ui, sans-serif;
 }
@@ -739,10 +746,19 @@ code {
   }
 
   .no-print,
+  .topbar,
   .nav,
   .site-header,
   footer {
     display: none !important;
+  }
+
+  /* The sheet carries the stock's own margins, so the page must not add any:
+   * one line of chrome above it pushes every row off its die cut. */
+  main {
+    max-width: none;
+    margin: 0;
+    padding: 0;
   }
 
   .labels-page .sheet {
