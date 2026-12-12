@@ -10,13 +10,18 @@ All notable changes are recorded here. The format follows
 
 - **Info labels that only report.** A second barcode per record answers a
   question instead of starting a move: `INFO-SP-0001` says which bin holds that
-  spool, and `INFO-BIN-0001` lists what is inside the bin. The `INFO-` marker
-  lives in the printed payload, not in server state, so the same sticker works
-  on a pre-printed sheet and nothing has to be remembered between scans. An info
-  scan writes nothing: a spool already held for a move stays held, and its
-  session survives. The scan page shows the answer, the contents as a list, and
-  a link to the record. `/api/scan` reports `action: "info"` with `location` and
-  `contents`.
+  spool, and `INFO-BIN-0001` lists the filaments inside the bin — code, brand,
+  colour, material and what is left on the roll — rather than just how many
+  there are. The `INFO-` marker lives in the printed payload, not in server
+  state, so the same sticker works on a pre-printed sheet and nothing has to be
+  remembered between scans. An info scan writes nothing: a spool already held
+  for a move stays held, and its session survives. The scan page shows the
+  answer, the filaments as a list, and a link to the record. `/api/scan`
+  reports `action: "info"` with `location` and `contents`.
+- **Printer labels.** Printers are a location kind, so they already had codes
+  (`PRN-0001`); they now print with their own pictogram and caption like spools
+  and bins, and `INFO-PRN-0001` answers with what is loaded in the machine.
+  `/labels?kind=printer` prints a whole printer sheet.
 - **Pick the labels that go on a sheet.** `/labels` now lists every live spool
   and location with a tick box for its own label and for its info label, so only
   the codes that still need printing end up on the paper — add a few spools,
@@ -78,6 +83,15 @@ All notable changes are recorded here. The format follows
 - **Simpler add form.** Catalogue search, brand suggestions, a material dropdown,
   colour swatches with an exact-picker escape hatch, and a place to record a
   brand of your own.
+
+### Changed
+
+- **Static assets are revalidated, not kept for an hour.** The JS, CSS and label
+  artwork are baked into the binary with no version in their URLs, so a browser
+  that cached them could keep running the previous install's scripts against the
+  new HTML — an info scan then showed only the summary line, with no list under
+  it. They are now cached with `max-age=0, must-revalidate`, so an upgrade takes
+  effect on the next page load instead of up to an hour later.
 
 ### Fixed
 

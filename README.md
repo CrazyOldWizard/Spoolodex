@@ -135,9 +135,10 @@ the daily quota.
 TTL, so they survive a restart; a scan of another spool replaces the held one.
 
 `/api/scan` also accepts the `INFO-` payloads printed on info labels, and answers
-them with `action: "info"` — `location` names the place, `contents` lists the
-spools inside it, and no session is opened, replaced or dropped. A spool held for
-a move stays held.
+them with `action: "info"` — `location` names the place and `contents` names the
+filaments inside it (`short_code`, `label`, `material`, `color_hex`,
+`remaining_g`). No session is opened, replaced or dropped: a spool held for a
+move stays held.
 
 Location kinds are `room`, `shelf`, `bin`, `printer`, and `other`. Codes are
 generated per kind (`BIN-0001`, `PRN-0001`, …) unless supplied. Numbers are
@@ -419,16 +420,19 @@ spools, rather than reprinting the whole set. Each row offers two barcodes:
 | **Info** | `INFO-SP-0001` | Reports which bin holds that spool; moves nothing |
 
 The same pair applies to bins: `BIN-0002` moves a held spool into it, while
-`INFO-BIN-0002` lists what is inside. An info label is a plain printed payload,
-not server state, so it works on a sticker that was printed before the record
-existed. Spools, bins and info labels can share one sheet.
+`INFO-BIN-0002` lists the filaments inside. Printers work the same way —
+`PRN-0001` is a target for a held spool, and `INFO-PRN-0001` lists what is
+loaded in it. An info label is a plain printed payload, not server state, so it
+works on a sticker that was printed before the record existed. Spools, bins,
+printers and info labels can share one sheet, and each series prints with its
+own pictogram.
 
-`/labels?kind=spool` (or `kind=bin`) still prints every record of that kind on a
-print-ready 30-up Letter sheet, matching standard address-label stock (2.625" ×
-1" labels, 0.125" gutter). Print at **100% / actual size**; "fit to page" moves
-every label off its die cut. Add `start` and `count` to print a blank numbered
-range before the spools exist, and `codes=SP-0001,INFO-BIN-0002` to print a
-chosen set from a link.
+`/labels?kind=spool` (or `kind=bin`, `kind=printer`) still prints every record of
+that kind on a print-ready 30-up Letter sheet, matching standard address-label
+stock (2.625" × 1" labels, 0.125" gutter). Print at **100% / actual size**; "fit
+to page" moves every label off its die cut. Add `start` and `count` to print a
+blank numbered range before the spools exist, and `codes=SP-0001,INFO-BIN-0002`
+to print a chosen set from a link.
 
 Pre-printed sheets that name things `SPOOL-0001` or `BIN-01` still scan: a code
 that does not match literally is retried in this app's own form (`SP-0001`,

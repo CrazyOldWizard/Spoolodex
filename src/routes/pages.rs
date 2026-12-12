@@ -124,6 +124,7 @@ pub fn router() -> Router<AppState> {
         .route("/labels", get(labels))
         .route("/static/label-spool.png", get(label_spool_png))
         .route("/static/label-bin.png", get(label_bin_png))
+        .route("/static/label-printer.png", get(label_printer_png))
         .route("/images/{file}", get(stored_image))
         .route("/static/app.css", get(css))
         .route("/static/scan.js", get(scan_js))
@@ -933,6 +934,7 @@ fn label_art(kind: &str) -> &'static str {
     match kind {
         "spool" => "/static/label-spool.png",
         "bin" => "/static/label-bin.png",
+        "printer" => "/static/label-printer.png",
         _ => "",
     }
 }
@@ -960,6 +962,7 @@ fn info_caption(kind: &str) -> &'static str {
     match kind {
         "spool" => "Where is this spool?",
         "bin" => "What's in this bin?",
+        "printer" => "What's loaded here?",
         _ => "Where is this?",
     }
 }
@@ -1821,11 +1824,18 @@ async fn upload_photo_form(
 
 // ---------- bundled assets ----------
 
+/// Cached, but checked with the server before each use so an upgrade takes
+/// effect on the next page load rather than an hour later.
+const ASSET_CACHE: &str = "public, max-age=0, must-revalidate";
+
 fn asset(content_type: &'static str, body: &'static str) -> Response {
     (
         [
             (header::CONTENT_TYPE, content_type),
-            (header::CACHE_CONTROL, "public, max-age=3600"),
+            // Assets are baked into the binary with no version in their URL, so
+            // a browser that keeps one for an hour can run last install's JS
+            // against this install's HTML. Revalidate instead.
+            (header::CACHE_CONTROL, ASSET_CACHE),
         ],
         body,
     )
@@ -1836,7 +1846,7 @@ fn asset_bytes(content_type: &'static str, body: &'static [u8]) -> Response {
     (
         [
             (header::CONTENT_TYPE, content_type),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
+            (header::CACHE_CONTROL, ASSET_CACHE),
         ],
         body,
     )
@@ -1849,6 +1859,13 @@ async fn label_spool_png() -> Response {
 
 async fn label_bin_png() -> Response {
     asset_bytes("image/png", include_bytes!("../../static/label-bin.png"))
+}
+
+async fn label_printer_png() -> Response {
+    asset_bytes(
+        "image/png",
+        include_bytes!("../../static/label-printer.png"),
+    )
 }
 
 async fn css() -> Response {

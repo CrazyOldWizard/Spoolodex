@@ -485,6 +485,47 @@ async fn an_info_label_lists_what_a_bin_holds() {
         .filter_map(|spool| spool["short_code"].as_str())
         .collect();
     assert_eq!(codes, vec![first.as_str(), second.as_str()]);
+    // The list names the filaments, not just how many there are.
+    assert_eq!(contents[0]["label"], "Black PLA");
+    assert_eq!(contents[0]["material"], "PLA");
+    assert_eq!(contents[1]["label"], "Blue PETG");
+    assert!(
+        body["message"].as_str().unwrap().contains("2 spools"),
+        "the message still summarises the count: {body}"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_info_label_lists_what_a_printer_has_loaded() {
+    let app = TestApp::new().await;
+    let printer = app.location("Voron", "printer").await;
+    let spool = app.spool("PETG", "Blue").await;
+
+    let (status, _) = app
+        .post(
+            &format!("/api/spools/{spool}/move"),
+            serde_json::json!({ "to_location": printer }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, loaded) = app
+        .post(
+            "/api/scan",
+            serde_json::json!({ "code": format!("INFO-{printer}") }),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(loaded["action"], "info");
+    assert!(
+        loaded["message"].as_str().unwrap().contains("loaded"),
+        "a printer is described in its own words: {loaded}"
+    );
+    let contents = loaded["contents"].as_array().expect("contents list");
+    assert_eq!(contents[0]["label"], "Blue PETG");
 
     app.cleanup().await;
 }

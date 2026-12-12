@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::error::AppResult;
 use crate::events::Event;
-use crate::models::{spool_label, LocationRef, Spool, SpoolRef};
+use crate::models::{spool_label, spool_title, Location, LocationRef, Spool, SpoolRef};
 use crate::repo::{self, SCAN_TTL_MINUTES};
 use crate::routes::AppState;
 
@@ -90,11 +90,42 @@ pub struct ScanResponse {
     pub location: Option<LocationRef>,
     /// What an info scan found inside the place it named.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub contents: Vec<SpoolRef>,
+    pub contents: Vec<ContentsSpool>,
     /// Absent fields are omitted from the JSON, so a successful scan stays small.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suggest: Option<ScanSuggestion>,
     pub message: String,
+}
+
+/// One spool found inside a scanned place.
+///
+/// Carries the filament itself rather than just the count, so a bin's info scan
+/// can name what is actually in it: "Prusament Galaxy Black PLA", its colour and
+/// what is left on the roll.
+#[derive(Debug, Clone, Serialize)]
+pub struct ContentsSpool {
+    pub short_code: String,
+    /// Filament description without the code, e.g. "Prusament Galaxy Black PLA".
+    /// `UNKNOWN` when nobody has filled the spool in yet.
+    pub label: String,
+    pub material: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_hex: Option<String>,
+    /// Grams left on the roll, when it has been weighed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remaining_g: Option<i64>,
+}
+
+impl From<&Spool> for ContentsSpool {
+    fn from(spool: &Spool) -> Self {
+        Self {
+            short_code: spool.short_code.clone(),
+            label: spool_title(spool),
+            material: spool.material.clone(),
+            color_hex: spool.color_hex.clone(),
+            remaining_g: spool.weight_remaining_g,
+        }
+    }
 }
 
 #[derive(Debug, FromRow)]
@@ -341,6 +372,11 @@ fn suggestion(code: &str) -> Option<ScanSuggestion> {
     })
 }
 
+/// "Bin A (BIN-0001)" — the name someone gave the place, then its code.
+fn place_name(place: &Location) -> String {
+    format!("{} ({})", place.name, place.short_code)
+}
+
 /// Answer an info label: say where a spool is, or what a place holds.
 ///
 /// Nothing is written, so a spool held for a move stays held — the caller's
@@ -395,15 +431,21 @@ async fn info_scan(
     if let Some(place) = repo::find_location_opt(&state.pool, &subject).await? {
         let contents = live_contents(state, place.id).await?;
         let count = contents.len();
-        let mut message = if count == 0 {
-            format!("{} ({}) is empty", place.name, place.short_code)
-        } else {
-            format!(
-                "{} ({}) holds {count} spool{}",
-                place.name,
-                place.short_code,
+        let mut message = match (count, place.kind.as_str()) {
+            // A printer holds the spools that are loaded in it, and a bin holds
+            // stock that is put away.
+            (0, "printer") => format!("{} has nothing loaded", place_name(&place)),
+            (0, _) => format!("{} is empty", place_name(&place)),
+            (count, "printer") => format!(
+                "{} has {count} spool{} loaded",
+                place_name(&place),
                 if count == 1 { "" } else { "s" }
-            )
+            ),
+            (count, _) => format!(
+                "{} holds {count} spool{}",
+                place_name(&place),
+                if count == 1 { "" } else { "s" }
+            ),
         };
         if place.retired_at.is_some() {
             message.push_str(" — retired");
@@ -431,7 +473,7 @@ async fn info_scan(
 }
 
 /// Live spools sitting in one location, for an info scan of its label.
-async fn live_contents(state: &AppState, location_id: i64) -> AppResult<Vec<SpoolRef>> {
+async fn live_contents(state: &AppState, location_id: i64) -> AppResult<Vec<ContentsSpool>> {
     let spools = sqlx::query_as::<_, Spool>(
         "SELECT * FROM spools
          WHERE location_id = ? AND retired_at IS NULL
@@ -441,7 +483,7 @@ async fn live_contents(state: &AppState, location_id: i64) -> AppResult<Vec<Spoo
     .fetch_all(&state.pool)
     .await?;
 
-    Ok(spools.iter().map(SpoolRef::from).collect())
+    Ok(spools.iter().map(ContentsSpool::from).collect())
 }
 
 async fn current_state(

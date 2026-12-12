@@ -10,8 +10,8 @@
     Tick what goes on the sheet. A <strong>label</strong> carries the record's own
     code, and scanning it starts a move. An <strong>info</strong> label carries
     <code>INFO-</code> in front of the code, and scanning it only reports: which
-    bin holds that spool, or what is inside that bin. Nothing is ever moved by an
-    info scan, so a held spool stays held.
+    bin holds that spool, or what is inside that bin or loaded in that printer.
+    Nothing is ever moved by an info scan, so a held spool stays held.
   </p>
 
   <form method="get" action="/labels" id="label-picker">
@@ -54,7 +54,7 @@
     </div>
     {% endif %}
 
-    <h2>Bins and locations <span class="count">{{ locations.len() }}</span></h2>
+    <h2>Bins, printers and other places <span class="count">{{ locations.len() }}</span></h2>
     {% if locations.is_empty() %}
     <p class="muted small">No live locations yet.</p>
     {% else %}
@@ -90,6 +90,7 @@
       <button type="submit">Print selected labels</button>
       <a class="button secondary" href="/labels?kind=spool">All spool labels</a>
       <a class="button secondary" href="/labels?kind=bin">All bin labels</a>
+      <a class="button secondary" href="/labels?kind=printer">All printer labels</a>
       <a class="button secondary" href="/spools">Back to spools</a>
     </p>
   </form>

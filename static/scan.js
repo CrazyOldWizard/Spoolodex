@@ -62,9 +62,7 @@
       var list = document.createElement("ul");
       list.className = "status-contents";
       contents.forEach(function (item) {
-        var entry = document.createElement("li");
-        entry.textContent = item.short_code + " — " + item.label;
-        list.appendChild(entry);
+        list.appendChild(contentsEntry(item));
       });
       detailEl.appendChild(list);
     }
@@ -118,6 +116,34 @@
       chime();
       setTimeout(resetStatus, 2600);
     }
+  }
+
+  // One spool inside a scanned place: its sticker code, then the filament it
+  // actually holds, so a bin scan reads as a list of filaments rather than a
+  // bare count.
+  function contentsEntry(item) {
+    var entry = document.createElement("li");
+
+    if (item.color_hex) {
+      var swatch = document.createElement("span");
+      swatch.className = "swatch status-swatch";
+      swatch.style.background = item.color_hex;
+      entry.appendChild(swatch);
+    }
+
+    var link = document.createElement("a");
+    link.href = "/spools/" + encodeURIComponent(item.short_code);
+    link.textContent = item.short_code;
+    entry.appendChild(link);
+
+    var name = item.label && item.label !== "UNKNOWN" ? item.label : "no details recorded";
+    entry.appendChild(document.createTextNode(" " + name));
+
+    if (typeof item.remaining_g === "number") {
+      entry.appendChild(document.createTextNode(" · " + item.remaining_g + " g left"));
+    }
+
+    return entry;
   }
 
   function resetStatus() {

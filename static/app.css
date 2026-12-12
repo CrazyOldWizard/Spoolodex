@@ -143,6 +143,15 @@ h1 {
   line-height: 1.45;
 }
 
+.status-contents a {
+  color: var(--text);
+}
+
+.status-swatch {
+  margin-right: 0.35rem;
+  vertical-align: -0.1rem;
+}
+
 .status-unknown {
   border-color: var(--err);
   background: #2a1414;

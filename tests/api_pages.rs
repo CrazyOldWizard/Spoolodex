@@ -238,6 +238,46 @@ async fn a_blank_label_range_needs_no_existing_records() {
 }
 
 #[tokio::test]
+async fn a_printer_label_sheet_has_its_own_artwork() {
+    let app = TestApp::new().await;
+    app.location("Voron", "printer").await;
+
+    let (status, body, _) = app.get_raw("/labels?kind=printer").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("PRN-0001"), "printers are coded PRN");
+    assert!(body.contains("Printer"), "caption");
+    assert!(body.contains("label-printer.png"), "printer artwork");
+
+    // The artwork is baked into the binary and served to the sheet.
+    let (status, bytes) = app.get_bytes("/static/label-printer.png").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        spoolodex::images::format_of(&bytes),
+        Some(image::ImageFormat::Png)
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn bundled_assets_are_revalidated_rather_than_kept_for_an_hour() {
+    let app = TestApp::new().await;
+
+    let (status, _, headers) = app.get_raw("/static/scan.js").await;
+    assert_eq!(status, StatusCode::OK);
+    let cache = headers
+        .get(axum::http::header::CACHE_CONTROL)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    assert!(
+        cache.contains("max-age=0"),
+        "an upgrade must not leave last install's JS cached: {cache}"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn a_long_label_run_spans_multiple_sheets() {
     let app = TestApp::new().await;
 
