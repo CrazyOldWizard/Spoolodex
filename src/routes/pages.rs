@@ -254,6 +254,10 @@ pub struct LocationNode {
     pub kind: String,
     pub indent: String,
     pub spool_count: i64,
+    /// Up to six most-used colour hexes held directly in this location.
+    pub colors: Vec<String>,
+    /// Distinct colours beyond the six shown.
+    pub extra_colors: i64,
     pub retired: bool,
 }
 
@@ -461,6 +465,7 @@ async fn locations_page(
         .await?;
 
     let counts = count_spools_per_location(&state).await?;
+    let colors = colors_per_location(&state).await?;
 
     let live_total: i64 =
         sqlx::query_scalar("SELECT count(*) FROM locations WHERE retired_at IS NULL")
@@ -479,7 +484,7 @@ async fn locations_page(
 
     Ok(Html(
         LocationsPage {
-            nodes: build_tree(locations, &counts),
+            nodes: build_tree(locations, &counts, &colors),
             kinds: LOCATION_KINDS
                 .iter()
                 .map(|name| LocationKindOption {
@@ -507,6 +512,46 @@ async fn count_spools_per_location(state: &AppState) -> AppResult<HashMap<i64, i
     .await?
     .into_iter()
     .collect())
+}
+
+/// How many swatches a location row shows before the remainder becomes `+N`.
+const SWATCH_LIMIT: usize = 6;
+
+#[derive(Debug, Default)]
+struct ColorSummary {
+    shown: Vec<String>,
+    extra: i64,
+}
+
+/// The most-used colours held directly in each location, capped for the row.
+async fn colors_per_location(state: &AppState) -> AppResult<HashMap<i64, ColorSummary>> {
+    let rows: Vec<(i64, String, i64)> = sqlx::query_as(
+        "SELECT location_id, color_hex, count(*) AS n FROM spools
+         WHERE location_id IS NOT NULL AND retired_at IS NULL
+           AND color_hex IS NOT NULL AND TRIM(color_hex) <> ''
+         GROUP BY location_id, color_hex
+         ORDER BY location_id, n DESC, color_hex",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut summaries: HashMap<i64, ColorSummary> = HashMap::new();
+    let mut seen: HashMap<i64, std::collections::HashSet<String>> = HashMap::new();
+
+    for (location_id, hex, _) in rows {
+        let hex = hex.trim().to_ascii_lowercase();
+        if !seen.entry(location_id).or_default().insert(hex.clone()) {
+            continue;
+        }
+        let summary = summaries.entry(location_id).or_default();
+        if summary.shown.len() < SWATCH_LIMIT {
+            summary.shown.push(hex);
+        } else {
+            summary.extra += 1;
+        }
+    }
+
+    Ok(summaries)
 }
 
 async fn spool_detail(
@@ -1284,7 +1329,11 @@ fn base_url(state: &AppState, headers: &HeaderMap) -> String {
 
 /// Depth-first ordering with an indent string per node, so the template stays
 /// a flat `{% for %}` loop.
-fn build_tree(locations: Vec<Location>, counts: &HashMap<i64, i64>) -> Vec<LocationNode> {
+fn build_tree(
+    locations: Vec<Location>,
+    counts: &HashMap<i64, i64>,
+    colors: &HashMap<i64, ColorSummary>,
+) -> Vec<LocationNode> {
     let present: std::collections::HashSet<i64> = locations.iter().map(|l| l.id).collect();
     let mut children: HashMap<Option<i64>, Vec<Location>> = HashMap::new();
     for location in locations {
@@ -1300,7 +1349,7 @@ fn build_tree(locations: Vec<Location>, counts: &HashMap<i64, i64>) -> Vec<Locat
     let mut nodes = Vec::new();
     // `visited` guards against a malformed tree causing infinite recursion.
     let mut visited = std::collections::HashSet::new();
-    walk(&children, None, 0, &mut nodes, &mut visited, counts);
+    walk(&children, None, 0, &mut nodes, &mut visited, counts, colors);
     nodes
 }
 
@@ -1311,6 +1360,7 @@ fn walk(
     out: &mut Vec<LocationNode>,
     visited: &mut std::collections::HashSet<i64>,
     counts: &HashMap<i64, i64>,
+    colors: &HashMap<i64, ColorSummary>,
 ) {
     let Some(level) = children.get(&parent) else {
         return;
@@ -1320,15 +1370,26 @@ fn walk(
         if !visited.insert(location.id) {
             continue;
         }
+        let held = colors.get(&location.id);
         out.push(LocationNode {
             short_code: location.short_code.clone(),
             name: location.name.clone(),
             kind: location.kind.clone(),
             indent: "\u{00a0}\u{00a0}".repeat(depth),
             spool_count: counts.get(&location.id).copied().unwrap_or(0),
+            colors: held.map(|h| h.shown.clone()).unwrap_or_default(),
+            extra_colors: held.map(|h| h.extra).unwrap_or(0),
             retired: location.retired_at.is_some(),
         });
-        walk(children, Some(location.id), depth + 1, out, visited, counts);
+        walk(
+            children,
+            Some(location.id),
+            depth + 1,
+            out,
+            visited,
+            counts,
+            colors,
+        );
     }
 }
 
@@ -1435,6 +1496,9 @@ pub struct SpoolEditForm {
     notes: Option<String>,
     #[serde(default)]
     location: Option<String>,
+    /// `return` sends the user back to the list instead of the record page.
+    #[serde(default)]
+    after: Option<String>,
 }
 
 async fn edit_spool_form(
@@ -1442,7 +1506,9 @@ async fn edit_spool_form(
     Path(id_or_code): Path<String>,
     Form(form): Form<SpoolEditForm>,
 ) -> Redirect {
+    let back_to_list = form.after.as_deref() == Some("return");
     match apply_spool_edit(&state, &id_or_code, form).await {
+        Ok(_) if back_to_list => Redirect::to("/spools"),
         Ok(short_code) => Redirect::to(&format!("/spools/{short_code}")),
         Err(error) => form_error(&format!("/spools/{id_or_code}"), &error),
     }
@@ -1577,7 +1643,9 @@ async fn edit_location_form(
     Path(id_or_code): Path<String>,
     Form(form): Form<LocationEditForm>,
 ) -> Redirect {
+    let back_to_list = form.after.as_deref() == Some("return");
     match apply_location_edit(&state, &id_or_code, form).await {
+        Ok(_) if back_to_list => Redirect::to("/locations"),
         Ok(short_code) => Redirect::to(&format!("/locations/{short_code}")),
         Err(error) => form_error(&format!("/locations/{id_or_code}"), &error),
     }

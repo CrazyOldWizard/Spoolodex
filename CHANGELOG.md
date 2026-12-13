@@ -8,6 +8,16 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- **Colour at a glance on the locations page.** Each row of the location tree
+  now ends with the colours held in it: up to six dots, most-stocked first, and
+  a `+N` when a place holds more distinct colours than that. Only spools stored
+  directly in the location are counted, so a shelf's dots never stand in for
+  what is in a bin below it. It answers "does this bin have red?" without
+  opening every bin in turn.
+- **Save and Return.** The spool and location edit forms carry a second button
+  beside *Save changes*. It saves exactly the same way and then goes back to
+  `/spools` or `/locations` instead of the record, so a run of edits does not
+  need a click on the breadcrumb between each one.
 - **Info labels that only report.** A second barcode per record answers a
   question instead of starting a move: `INFO-SP-0001` says which bin holds that
   spool, and `INFO-BIN-0001` lists the filaments inside the bin — code, brand,
@@ -92,6 +102,12 @@ All notable changes are recorded here. The format follows
   new HTML — an info scan then showed only the summary line, with no list under
   it. They are now cached with `max-age=0, must-revalidate`, so an upgrade takes
   effect on the next page load instead of up to an hour later.
+- **The add-spool form starts expanded.** It was collapsed unless the list was
+  empty, which hid the main way to get a spool into the app. It is still a
+  `<details>` element, so it can be tucked away when it is in the way.
+- **Page shortcuts are buttons.** The label-sheet and live/retired shortcuts at
+  the top of `/spools` and `/locations` were plain text links and read as body
+  copy. They now use the same secondary-button styling as the rest of the app.
 
 ### Fixed
 

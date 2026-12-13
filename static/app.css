@@ -277,6 +277,13 @@ a.button.secondary:hover {
   grid-column: 1 / -1;
 }
 
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 /* Tables */
 .table {
   width: 100%;
@@ -309,6 +316,17 @@ a.button.secondary:hover {
   border: 1px solid rgba(255, 255, 255, 0.25);
   vertical-align: -0.1rem;
   margin-right: 0.45rem;
+}
+
+/* At-a-glance colour dots in the locations table. */
+.swatch-sm {
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.3rem;
+}
+
+.colour-cell {
+  white-space: nowrap;
 }
 
 .chip {

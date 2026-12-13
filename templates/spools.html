@@ -31,19 +31,19 @@
   </p>
   {% endif %}
 
-  <p class="muted small">
-    <a href="/labels">Choose labels to print</a> ·
-    <a href="/labels?kind=spool">all spool labels</a> ·
-    <a href="/labels?kind=bin">all bin labels</a> ·
-    <a href="/labels?kind=printer">all printer labels</a> ·
+  <p class="inline-form">
+    <a class="button secondary" href="/labels">Choose labels to print</a>
+    <a class="button secondary" href="/labels?kind=spool">All spool labels</a>
+    <a class="button secondary" href="/labels?kind=bin">All bin labels</a>
+    <a class="button secondary" href="/labels?kind=printer">All printer labels</a>
     {% if show_retired %}
-    retired spools · <a href="/spools">show live ({{ live_total }})</a>
+    <a class="button secondary" href="/spools">Show live ({{ live_total }})</a>
     {% else %}
-    <a href="/spools?retired=1">show retired ({{ retired_total }})</a>
+    <a class="button secondary" href="/spools?retired=1">Show retired ({{ retired_total }})</a>
     {% endif %}
   </p>
 
-  <details class="card" id="add-spool" {% if spools.is_empty() || !code.is_empty() %}open{% endif %}>
+  <details class="card" id="add-spool" open>
     <summary>Add a spool</summary>
 
     <div class="spool-editor">

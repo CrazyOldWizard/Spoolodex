@@ -12,13 +12,13 @@
   <p class="error">{{ error }}</p>
   {% endif %}
 
-  <p class="muted small">
+  <p class="inline-form">
     {% if show_retired %}
-    Retired locations · <a href="/locations">show live ({{ live_total }})</a>
+    <a class="button secondary" href="/locations">Show live ({{ live_total }})</a>
     {% else %}
-    <a href="/locations?retired=1">Show retired ({{ retired_total }})</a>
+    <a class="button secondary" href="/locations?retired=1">Show retired ({{ retired_total }})</a>
     {% endif %}
-    · <a href="/labels">Print labels</a>
+    <a class="button secondary" href="/labels">Print labels</a>
   </p>
 
   <details class="card" id="add-location" {% if nodes.is_empty() || !code.is_empty() %}open{% endif %}>
@@ -69,6 +69,7 @@
         <th>Name</th>
         <th>Kind</th>
         <th>Spools</th>
+        <th>Colours</th>
       </tr>
     </thead>
     <tbody>
@@ -81,6 +82,18 @@
           {% if node.retired %}<span class="chip retired">retired</span>{% endif %}
         </td>
         <td class="muted">{{ node.spool_count }}</td>
+        <td class="colour-cell">
+          {% if node.colors.is_empty() %}
+          <span class="muted">—</span>
+          {% else %}
+          {% for hex in node.colors %}
+          <span class="swatch swatch-sm" style="background: {{ hex }}" title="{{ hex }}"></span>
+          {% endfor %}
+          {% if node.extra_colors > 0 %}
+          <span class="muted small">+{{ node.extra_colors }}</span>
+          {% endif %}
+          {% endif %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>

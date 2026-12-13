@@ -25,9 +25,9 @@ unverified.
 |---|---|
 | `/scan` | Scan a spool, then a bin. Info labels are answered here too; auto-focuses the input for USB HID scanners; has a mic for spoken questions |
 | `/scan/{code}` | Deep link for an NFC tag or QR label — auto-submits the code, then drops it from the URL |
-| `/spools?q=` | Spool list with a search box and mic. Search covers brand, material, colour, notes, codes and barcodes |
-| `/spools/{id_or_code}` | Spool detail: an edit form (catalogue, barcode, photo, or by hand), photo upload, movement history, QR, NFC write, and retire/delete |
-| `/locations` · `/locations/{id_or_code}` | Location tree / detail with contents, an edit form for the name, kind, parent and NFC tag, QR code, NFC write, and retire/delete |
+| `/spools?q=` | Spool list with a search box and mic, plus the add form, which starts expanded. Search covers brand, material, colour, notes, codes and barcodes |
+| `/spools/{id_or_code}` | Spool detail: an edit form (catalogue, barcode, photo, or by hand) that can save in place or save and return to the list, photo upload, movement history, QR, NFC write, and retire/delete |
+| `/locations` · `/locations/{id_or_code}` | Location tree with colour dots per row / detail with contents, an edit form for the name, kind, parent and NFC tag, QR code, NFC write, and retire/delete |
 | `/qr/{code}` | SVG QR encoding the absolute `/scan/{code}` URL — for printing bin labels |
 | `/images/{id}.jpg` | Stored spool photo |
 

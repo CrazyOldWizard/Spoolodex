@@ -240,6 +240,15 @@ impl TestApp {
 
     /// POST an `application/x-www-form-urlencoded` body, as a browser form does.
     pub async fn post_form(&self, uri: &str, fields: &[(&str, &str)]) -> StatusCode {
+        self.post_form_headers(uri, fields).await.0
+    }
+
+    /// The same POST, keeping the headers so the redirect target can be checked.
+    pub async fn post_form_headers(
+        &self,
+        uri: &str,
+        fields: &[(&str, &str)],
+    ) -> (StatusCode, axum::http::HeaderMap) {
         let body = fields
             .iter()
             .map(|(key, value)| format!("{}={}", form_encode(key), form_encode(value)))
@@ -259,7 +268,9 @@ impl TestApp {
             .await
             .expect("send request");
 
-        response.status()
+        let status = response.status();
+        let headers = response.headers().clone();
+        (status, headers)
     }
 
     pub async fn patch(&self, uri: &str, body: Value) -> (StatusCode, Value) {

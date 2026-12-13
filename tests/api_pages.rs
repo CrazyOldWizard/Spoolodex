@@ -1,6 +1,6 @@
 mod common;
 
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use common::TestApp;
 
 #[tokio::test]
@@ -302,6 +302,148 @@ async fn the_spools_page_links_to_the_label_sheets() {
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("/labels?kind=spool"));
     assert!(body.contains("/labels?kind=bin"));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_add_form_is_open_and_page_actions_are_buttons() {
+    let app = TestApp::new().await;
+    app.spool("PLA", "White").await;
+
+    let (status, body, _) = app.get_raw("/spools").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("id=\"add-spool\" open"),
+        "the add form is expanded by default"
+    );
+    for href in [
+        "/labels",
+        "/labels?kind=spool",
+        "/labels?kind=bin",
+        "/labels?kind=printer",
+    ] {
+        assert!(
+            body.contains(&format!("class=\"button secondary\" href=\"{href}\"")),
+            "missing a button-styled link to {href}"
+        );
+    }
+
+    let (status, body, _) = app.get_raw("/locations").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("class=\"button secondary\" href=\"/labels\""),
+        "print labels is a button"
+    );
+    assert!(
+        body.contains("class=\"button secondary\" href=\"/locations?retired=1\""),
+        "the retired toggle is a button"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn save_and_return_leaves_the_spool_page_for_the_list() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "White").await;
+
+    let (status, headers) = app
+        .post_form_headers(
+            &format!("/spools/{spool}/edit"),
+            &[("material", "PLA"), ("after", "return")],
+        )
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/spools");
+
+    // Without the extra button the record page is still where a save lands.
+    let (status, headers) = app
+        .post_form_headers(&format!("/spools/{spool}/edit"), &[("material", "PLA")])
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], format!("/spools/{spool}"));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn save_and_return_leaves_the_location_page_for_the_list() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    let (status, headers) = app
+        .post_form_headers(
+            &format!("/locations/{bin}/edit"),
+            &[("name", "Bin A1"), ("kind", "bin"), ("after", "return")],
+        )
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/locations");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_locations_page_shows_the_colours_held_in_each_place() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    for hex in ["#c62828", "#1565c0"] {
+        let (status, body) = app
+            .post(
+                "/api/spools",
+                serde_json::json!({
+                    "material": "PLA",
+                    "color_hex": hex,
+                    "location": bin,
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "create spool: {body}");
+    }
+
+    let (status, body, _) = app.get_raw("/locations").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains(">Colours<"), "the column is labelled");
+    assert!(body.contains("background: #c62828"), "red swatch");
+    assert!(body.contains("background: #1565c0"), "blue swatch");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_busy_location_caps_the_swatches_and_counts_the_rest() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    for hex in [
+        "#101010", "#202020", "#303030", "#404040", "#505050", "#606060", "#707070",
+    ] {
+        let (status, body) = app
+            .post(
+                "/api/spools",
+                serde_json::json!({
+                    "material": "PLA",
+                    "color_hex": hex,
+                    "location": bin,
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "create spool: {body}");
+    }
+
+    let (status, body, _) = app.get_raw("/locations").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body.matches("class=\"swatch swatch-sm\"").count(),
+        6,
+        "six swatches per row"
+    );
+    assert!(
+        body.contains("class=\"muted small\">+1<"),
+        "the seventh colour is counted"
+    );
 
     app.cleanup().await;
 }

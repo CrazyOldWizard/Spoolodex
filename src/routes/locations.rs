@@ -273,6 +273,9 @@ pub struct LocationEditForm {
     pub parent: Option<String>,
     #[serde(default)]
     pub nfc_uid: Option<String>,
+    /// `return` sends the user back to the list instead of the record page.
+    #[serde(default)]
+    pub after: Option<String>,
 }
 
 /// Shared by the JSON endpoint and the HTML form handler.
