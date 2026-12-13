@@ -40,6 +40,19 @@ split into alphanumeric terms, each becomes a prefix query, so `prus` matches
 are ANDed. `short_code` and `barcode` are matched separately, because the index
 deliberately does not cover them.
 
+Colour words are also matched against each spool's stored hex through a small
+palette in `src/color.rs` — 23 names, each with a family. `red` finds a spool
+whose only colour is `#b3202a`, and a family word covers its shades, so `red`
+finds `Maroon`; a specific shade keeps its meaning, so `maroon` does not return
+every red. The rest of the query still has to match, so `red PETG` is not
+widened to every red spool, and an intensity word (`dark`, `neon`, `pastel`)
+sharpens the colour rather than filtering on itself.
+
+The spools page filters as you type: the table is redrawn from `/api/spools?q=`
+after each pause, and backspacing the box empty restores the whole list instead
+of leaving the previous matches on screen. The form still submits normally when
+JavaScript is off.
+
 Locations get a plain substring search instead of a second FTS index — the table
 is small and the extra machinery would not pay for itself.
 
@@ -49,6 +62,11 @@ Speech recognition and synthesis run in the browser, so voice adds no load to
 the Pi. The transcript is POSTed to `/api/query`, parsed by a hand-written
 tokenizer and slot filler, and answered from SQLite. Unrecognised phrasing gets
 guidance rather than an error, and bare search terms fall back to a search.
+
+The Ask box on the scan page also shows what it found: whatever spools matched
+are listed under the sentence with their colour swatch and code, and when the
+phrasing cannot be parsed at all the same words are run through search and shown
+as results, so the box is useful even when the question is not.
 
 | Phrasing | Intent |
 |---|---|

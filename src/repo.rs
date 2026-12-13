@@ -316,11 +316,19 @@ pub async fn record_move(
 }
 
 /// Ids matching free text: full-text hits first (by relevance), then code and
-/// barcode substring matches.
+/// barcode substring matches, then spools whose stored colour is what was asked
+/// about even when nobody wrote the word down.
 ///
 /// The FTS index covers brand, material, colour and notes but deliberately not
 /// `short_code`, so a code the user types has to be matched separately.
 pub async fn search_spool_ids(pool: &SqlitePool, query: &str) -> AppResult<Vec<i64>> {
+    let by_text = ids_matching_text(pool, query).await?;
+    let by_colour = ids_matching_colours(pool, query).await?;
+    Ok(crate::search::merge_ids(&by_text, &by_colour))
+}
+
+/// Full-text and code/barcode matches, with no colour reasoning.
+async fn ids_matching_text(pool: &SqlitePool, query: &str) -> AppResult<Vec<i64>> {
     let mut ranked = Vec::new();
 
     if let Some(expression) = crate::search::fts_query(query) {
@@ -344,6 +352,55 @@ pub async fn search_spool_ids(pool: &SqlitePool, query: &str) -> AppResult<Vec<i
     .await?;
 
     Ok(crate::search::merge_ids(&ranked, &by_code))
+}
+
+/// Ids whose stored colour answers a colour word in the query.
+///
+/// Naming happens in Rust rather than SQL because it is a nearest-reference
+/// lookup over a fixed palette; the table is small enough that reading the
+/// colour columns costs less than keeping a derived column in step.
+///
+/// The rest of the query still has to match, so "red PETG" is not widened to
+/// every red spool — only the colour word is allowed to match a hex instead of
+/// text. Intensity words ("dark red") are ignored for that purpose.
+async fn ids_matching_colours(pool: &SqlitePool, query: &str) -> AppResult<Vec<i64>> {
+    let terms = crate::color::query_terms(query);
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let rest: Vec<&str> = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .filter(|token| crate::color::lookup(token).is_none())
+        .filter(|token| !crate::color::is_modifier(token))
+        .collect();
+
+    let rows: Vec<(i64, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT id, color_name, color_hex FROM spools ORDER BY id")
+            .fetch_all(pool)
+            .await?;
+
+    let wanted: Vec<i64> = rows
+        .into_iter()
+        .filter(|(_, name, hex)| {
+            terms
+                .iter()
+                .any(|term| crate::color::matches(term, name.as_deref(), hex.as_deref()))
+        })
+        .map(|(id, _, _)| id)
+        .collect();
+
+    if rest.is_empty() {
+        return Ok(wanted);
+    }
+
+    let keep: std::collections::HashSet<i64> = ids_matching_text(pool, &rest.join(" "))
+        .await?
+        .into_iter()
+        .collect();
+
+    Ok(wanted.into_iter().filter(|id| keep.contains(id)).collect())
 }
 
 pub async fn spool_history(

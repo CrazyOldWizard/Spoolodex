@@ -51,6 +51,10 @@
       .then(function (json) {
         lastAnswer = json.answer || "";
         say(lastAnswer);
+        showSpools(json.spools);
+        // The box is a search box too: when the sentence could not be turned
+        // into a question, show what a plain search of the same words finds.
+        if (json.intent === "unknown") searchFallback(query);
         if (json.intent === "move") {
           // A voice-triggered move changes the page contents.
           setTimeout(function () {
@@ -61,6 +65,75 @@
       })
       .catch(function (err) {
         say(err.message);
+      });
+  }
+
+  // ---------- results ----------
+  //
+  // An answer can name five spools faster than it can show them, so whatever
+  // the query found is listed underneath with its colour swatch.
+
+  function resultList() {
+    var box = document.createElement("div");
+    box.className = "answer-results";
+    answerEl.appendChild(box);
+    return box;
+  }
+
+  function spoolEntry(spool) {
+    var link = document.createElement("a");
+    link.className = "answer-result";
+    link.href = "/spools/" + encodeURIComponent(spool.short_code);
+
+    var swatch = document.createElement("span");
+    swatch.className = "swatch";
+    swatch.style.background = spool.color_hex || "#3a3f4b";
+    link.appendChild(swatch);
+
+    var title = document.createElement("span");
+    title.className = "answer-result-title";
+    title.textContent =
+      [spool.brand, spool.color_name, spool.material]
+        .filter(function (part) {
+          return part && String(part).trim();
+        })
+        .join(" ") || spool.short_code;
+    link.appendChild(title);
+
+    var code = document.createElement("code");
+    code.textContent = spool.short_code;
+    link.appendChild(code);
+
+    return link;
+  }
+
+  function showSpools(spools) {
+    if (!spools || !spools.length) return false;
+    var box = resultList();
+    spools.forEach(function (spool) {
+      box.appendChild(spoolEntry(spool));
+    });
+    return true;
+  }
+
+  function searchFallback(text) {
+    fetch("/api/spools?q=" + encodeURIComponent(text))
+      .then(function (response) {
+        return response.json();
+      })
+      .then(function (spools) {
+        if (!Array.isArray(spools) || !spools.length) return;
+        var heading = document.createElement("div");
+        heading.className = "answer-results-heading";
+        heading.textContent = "Search results";
+        var box = resultList();
+        answerEl.insertBefore(heading, box);
+        spools.forEach(function (spool) {
+          box.appendChild(spoolEntry(spool));
+        });
+      })
+      .catch(function () {
+        /* the spoken answer is still there */
       });
   }
 

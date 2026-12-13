@@ -153,6 +153,47 @@ async fn free_text_falls_back_to_a_search() {
 }
 
 #[tokio::test]
+async fn where_is_understands_a_colour_that_is_only_a_hex() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+    app.post(
+        "/api/spools",
+        json!({ "material": "PLA", "color_hex": "#c62828", "location": bin }),
+    )
+    .await;
+
+    let body = ask(&app, "where is the red pla").await;
+    assert_eq!(body["intent"], "where_is");
+    assert_eq!(
+        body["spools"].as_array().unwrap().len(),
+        1,
+        "the colour word matches the stored hex"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_unparsed_question_leaves_something_to_search() {
+    let app = TestApp::new().await;
+    seed(&app).await;
+
+    // A brand and a colour name, but no material, colour word or code: the
+    // parser cannot turn it into a question...
+    let body = ask(&app, "prusament galaxy").await;
+    assert_eq!(body["intent"], "unknown");
+    assert!(body["spools"].as_array().unwrap().is_empty());
+
+    // ...but the same words work as a plain search, which is the fallback the
+    // box makes on that intent.
+    let (status, found) = app.get("/api/spools?q=prusament%20galaxy").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(found.as_array().unwrap().len(), 1);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn unknown_phrasing_gets_guidance_not_an_error() {
     let app = TestApp::new().await;
 

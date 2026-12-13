@@ -3,6 +3,7 @@
 //! Library target so integration tests can exercise the router directly.
 
 pub mod catalog;
+pub mod color;
 pub mod config;
 pub mod db;
 pub mod error;

@@ -24,6 +24,21 @@ All notable changes are recorded here. The format follows
   leaves that many slots blank at the front and starts the real labels where the
   paper left off. The gap is echoed in the summary line, and the number is kept
   with the sheet so it can be adjusted without re-picking anything.
+- **Search understands a colour, not just its name.** A spool that only carried a
+  hex — a catalogue import, or a swatch picked from the form — was invisible to
+  "red". Colour words are now resolved against a small palette
+  ([`src/color.rs`](./src/color.rs)) and matched to the stored hex, so `red`
+  finds `#b3202a` with no colour name at all. A family word covers its shades
+  (`red` finds Maroon) while a specific shade keeps its meaning (`maroon` does
+  not return every red), an intensity word sharpens rather than filters (`dark
+  red`), and the rest of the query still applies, so `red PETG` stays a material
+  filter. The ask box uses the same rule, so "where is the red PLA" answers for a
+  hex-only spool.
+- **The Ask box shows what it found.** Spoken answers named spools faster than
+  they could be read, and an unparsed question left only a sentence. Whatever the
+  query matched is now listed under the answer as a vertical row of swatch, brand,
+  colour, material and code, and a question the parser cannot turn into a query
+  falls back to a search of the same words and shows those results instead.
 - **Info labels that only report.** A second barcode per record answers a
   question instead of starting a move: `INFO-SP-0001` says which bin holds that
   spool, and `INFO-BIN-0001` lists the filaments inside the bin — code, brand,
@@ -118,6 +133,12 @@ All notable changes are recorded here. The format follows
   rows in the same column, and a new *Select unassigned* button ticks the label
   box of every spool that has no bin yet. Neither touches the other column, since
   a label and an info label are different stickers.
+- **The spools page filters as you type.** Search was a GET form, so results
+  changed only on Enter and clearing the box left the old matches on screen.
+  Typing now redraws the table from `/api/spools?q=` after a short pause, and
+  backspacing the box empty restores the whole list; the query stays in the URL
+  so a filtered view can still be linked to, and the form still submits for
+  anyone without JavaScript.
 
 ### Fixed
 

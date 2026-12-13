@@ -5,8 +5,8 @@
 
 {% block content %}
 <section data-vision-enabled="{{ vision_enabled }}" data-barcode-enabled="{{ barcode_enabled }}"
-         data-catalog-enabled="{{ catalog_enabled }}">
-  <h1>Spools <span class="count">{{ spools.len() }}</span></h1>
+         data-catalog-enabled="{{ catalog_enabled }}" data-retired="{{ show_retired }}">
+  <h1>Spools <span class="count" id="spool-count">{{ spools.len() }}</span></h1>
 
   {% if error.is_empty() %}
   {% else %}
@@ -24,12 +24,10 @@
     <input type="checkbox" id="speak-toggle" checked /> Speak answers aloud
   </label>
 
-  {% if query.is_empty() %}
-  {% else %}
-  <p class="muted small">
-    Showing matches for <strong>{{ query }}</strong> — <a href="/spools">clear</a>
+  <p id="search-summary" class="muted small" {% if query.is_empty() %}hidden{% endif %}>
+    Showing matches for <strong id="search-term">{{ query }}</strong> —
+    <a href="{% if show_retired %}/spools?retired=1{% else %}/spools{% endif %}">clear</a>
   </p>
-  {% endif %}
 
   <p class="inline-form">
     <a class="button secondary" href="/labels">Choose labels to print</a>
@@ -192,12 +190,19 @@
 
   {% if spools.is_empty() %}
   {% if show_retired %}
-  <p class="muted">Nothing is retired.</p>
+  <p class="muted" id="spool-empty">Nothing is retired.</p>
   {% else %}
-  <p class="muted">No spools yet. Add one above, or scan a spool code.</p>
+  {% if query.is_empty() %}
+  <p class="muted" id="spool-empty">No spools yet. Add one above, or scan a spool code.</p>
+  {% else %}
+  <p class="muted" id="spool-empty">No spools match that search.</p>
+  {% endif %}
   {% endif %}
   {% else %}
-  <table class="table">
+  <p class="muted" id="spool-empty" hidden>No spools match that search.</p>
+  {% endif %}
+
+  <table class="table" id="spool-table" {% if spools.is_empty() %}hidden{% endif %}>
     <thead>
       <tr>
         <th>Code</th>
@@ -207,7 +212,7 @@
         <th>Weight</th>
       </tr>
     </thead>
-    <tbody>
+    <tbody id="spool-rows">
       {% for spool in spools %}
       <tr>
         <td><a href="/spools/{{ spool.short_code }}"><code>{{ spool.short_code }}</code></a></td>
@@ -229,7 +234,6 @@
       {% endfor %}
     </tbody>
   </table>
-  {% endif %}
 </section>
 
 <datalist id="brand-options">
@@ -247,6 +251,7 @@
 
 {% block scripts %}
 <script src="/static/swatches.js"></script>
+<script src="/static/search.js"></script>
 <script src="/static/add.js"></script>
 <script src="/static/voice.js"></script>
 {% endblock %}

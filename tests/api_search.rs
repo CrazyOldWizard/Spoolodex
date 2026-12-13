@@ -68,6 +68,137 @@ async fn search_still_finds_short_codes_and_barcodes() {
 }
 
 #[tokio::test]
+async fn the_spools_page_exposes_the_hooks_live_search_needs() {
+    let app = TestApp::new().await;
+    app.spool("PLA", "Red").await;
+
+    let (status, body, _) = app.get_raw("/spools").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("data-retired=\"false\""),
+        "the script knows which list it is filtering"
+    );
+    assert!(body.contains("id=\"spool-table\""));
+    assert!(body.contains("id=\"spool-rows\""));
+    assert!(body.contains("id=\"spool-count\""));
+    assert!(body.contains("/static/search.js"));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_search_with_no_matches_still_renders_a_table_for_live_search() {
+    let app = TestApp::new().await;
+    app.spool("PLA", "Red").await;
+
+    let (status, body, _) = app.get_raw("/spools?q=zzzznotathing").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("No spools match that search."));
+    assert!(
+        body.contains("id=\"spool-table\" hidden"),
+        "an empty table would leave nothing for the next keystroke to fill"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn colour_names_find_spools_that_only_have_a_hex() {
+    let app = TestApp::new().await;
+    app.post(
+        "/api/spools",
+        json!({ "material": "PLA", "color_hex": "#b3202a" }),
+    )
+    .await;
+    app.post(
+        "/api/spools",
+        json!({ "material": "PLA", "color_hex": "#1565c0" }),
+    )
+    .await;
+
+    // Neither spool has a colour name, so the text index cannot answer this.
+    let (status, body) = app.get("/api/spools?q=red").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert_eq!(body[0]["color_hex"], "#b3202a");
+
+    let (_, body) = app.get("/api/spools?q=blue").await;
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert_eq!(body[0]["color_hex"], "#1565c0");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn shades_answer_their_family_word() {
+    let app = TestApp::new().await;
+    app.post(
+        "/api/spools",
+        json!({ "material": "PLA", "color_name": "Maroon", "color_hex": "#800000" }),
+    )
+    .await;
+    app.post(
+        "/api/spools",
+        json!({ "material": "PLA", "color_hex": "#c62828" }),
+    )
+    .await;
+
+    let (_, body) = app.get("/api/spools?q=red").await;
+    assert_eq!(body.as_array().unwrap().len(), 2, "both shades are red");
+
+    // A specific shade keeps its meaning: maroon is not every red.
+    let (_, body) = app.get("/api/spools?q=maroon").await;
+    assert_eq!(body.as_array().unwrap().len(), 1);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_colour_word_respects_the_rest_of_the_query() {
+    let app = TestApp::new().await;
+    app.post(
+        "/api/spools",
+        json!({ "material": "PLA", "color_hex": "#c62828" }),
+    )
+    .await;
+    app.post(
+        "/api/spools",
+        json!({ "material": "PETG", "color_hex": "#c62828" }),
+    )
+    .await;
+
+    let (_, body) = app.get("/api/spools?q=red%20PETG").await;
+    let results = body.as_array().unwrap();
+    assert_eq!(
+        results.len(),
+        1,
+        "colour matching must not drop the material"
+    );
+    assert_eq!(results[0]["material"], "PETG");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_intensity_word_does_not_hide_a_shade() {
+    let app = TestApp::new().await;
+    app.post(
+        "/api/spools",
+        json!({ "material": "PLA", "color_hex": "#800000" }),
+    )
+    .await;
+
+    let (_, body) = app.get("/api/spools?q=dark%20red").await;
+    assert_eq!(
+        body.as_array().unwrap().len(),
+        1,
+        "\"dark\" sharpens the colour rather than filtering on the word"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn search_returns_nothing_for_junk() {
     let app = TestApp::new().await;
     app.spool("PLA", "Red").await;

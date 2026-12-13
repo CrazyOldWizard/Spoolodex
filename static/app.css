@@ -857,6 +857,47 @@ code {
   margin-bottom: 0.5rem;
 }
 
+/* What the answer found, listed under the sentence with its colour. */
+.answer-results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+}
+
+.answer-results-heading {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-top: 0.65rem;
+}
+
+.answer-result {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.94rem;
+}
+
+.answer-result:hover {
+  border-color: var(--accent);
+}
+
+.answer-result .swatch {
+  margin-right: 0;
+}
+
+.answer-result code {
+  margin-left: auto;
+  color: var(--muted);
+}
+
 .speak-toggle {
   display: inline-flex;
   align-items: center;

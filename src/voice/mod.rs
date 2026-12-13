@@ -92,13 +92,17 @@ async fn matching_spools(pool: &SqlitePool, query: &Query) -> AppResult<Vec<Spoo
     let mut builder: QueryBuilder<sqlx::Sqlite> =
         QueryBuilder::new("SELECT * FROM spools WHERE retired_at IS NULL");
 
+    // A colour word is matched against the palette, so a spool that only has a
+    // hex is found too; only an unrecognised word falls back to the column.
+    let color_term = query.color.as_deref().and_then(crate::color::lookup);
+
     if let Some(code) = &query.code {
         builder.push(" AND short_code = ").push_bind(code);
     }
     if let Some(material) = &query.material {
         builder.push(" AND material = ").push_bind(material);
     }
-    if let Some(color) = &query.color {
+    if let Some(color) = query.color.as_ref().filter(|_| color_term.is_none()) {
         builder
             .push(" AND lower(color_name) LIKE ")
             .push_bind(format!("%{color}%"));
@@ -126,7 +130,19 @@ async fn matching_spools(pool: &SqlitePool, query: &Query) -> AppResult<Vec<Spoo
 
     builder.push(" ORDER BY short_code");
 
-    Ok(builder.build_query_as::<Spool>().fetch_all(pool).await?)
+    let mut spools = builder.build_query_as::<Spool>().fetch_all(pool).await?;
+
+    if let Some(term) = color_term {
+        spools.retain(|spool| {
+            crate::color::matches(
+                term,
+                spool.color_name.as_deref(),
+                spool.color_hex.as_deref(),
+            )
+        });
+    }
+
+    Ok(spools)
 }
 
 /// Accepts a short code or a spoken name fragment.

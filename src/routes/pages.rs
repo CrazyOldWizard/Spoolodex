@@ -106,6 +106,7 @@ pub fn router() -> Router<AppState> {
         .route("/spools/{id_or_code}/delete", post(delete_spool_form))
         .route("/spools/{id_or_code}/photo", post(upload_photo_form))
         .route("/static/add.js", get(add_js))
+        .route("/static/search.js", get(search_js))
         .route("/static/labels.js", get(labels_js))
         .route("/static/swatches.js", get(swatches_js))
         .route("/static/voice.js", get(voice_js))
@@ -2099,6 +2100,13 @@ async fn swatches_js() -> Response {
     asset(
         "text/javascript; charset=utf-8",
         include_str!("../../static/swatches.js"),
+    )
+}
+
+async fn search_js() -> Response {
+    asset(
+        "text/javascript; charset=utf-8",
+        include_str!("../../static/search.js"),
     )
 }
 
