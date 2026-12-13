@@ -64,9 +64,11 @@ tokenizer and slot filler, and answered from SQLite. Unrecognised phrasing gets
 guidance rather than an error, and bare search terms fall back to a search.
 
 The Ask box on the scan page also shows what it found: whatever spools matched
-are listed under the sentence with their colour swatch and code, and when the
-phrasing cannot be parsed at all the same words are run through search and shown
-as results, so the box is useful even when the question is not.
+are listed under the sentence with their colour swatch and code. A question the
+parser cannot classify, or whose slots match nothing, is retried as a search of
+its meaningful words (the "where is the" framing is dropped), so the "I couldn't
+find any spool" answer is only spoken and shown when both ways of looking come
+up empty.
 
 | Phrasing | Intent |
 |---|---|

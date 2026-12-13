@@ -174,21 +174,55 @@ async fn where_is_understands_a_colour_that_is_only_a_hex() {
 }
 
 #[tokio::test]
-async fn an_unparsed_question_leaves_something_to_search() {
+async fn where_is_tries_a_search_before_saying_nothing_was_found() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+    app.post(
+        "/api/spools",
+        json!({ "material": "PLA", "variant": "Silk", "location": bin }),
+    )
+    .await;
+
+    // The slot filter looks at brand, colour and notes, not the sub-type, so
+    // only the fallback search can find this one.
+    let body = ask(&app, "where is the silk").await;
+
+    assert_eq!(body["intent"], "where_is");
+    assert_eq!(body["spools"].as_array().unwrap().len(), 1);
+    assert!(body["answer"].as_str().unwrap().contains("is in"));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn where_is_admits_failure_only_when_the_search_is_empty_too() {
+    let app = TestApp::new().await;
+    app.spool("PLA", "Red").await;
+
+    let body = ask(&app, "where is the zzzznope").await;
+
+    assert_eq!(body["intent"], "where_is");
+    assert!(body["spools"].as_array().unwrap().is_empty());
+    assert!(body["answer"]
+        .as_str()
+        .unwrap()
+        .contains("couldn't find any spool"));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_unparsed_question_becomes_a_search() {
     let app = TestApp::new().await;
     seed(&app).await;
 
     // A brand and a colour name, but no material, colour word or code: the
-    // parser cannot turn it into a question...
+    // parser cannot turn it into a question, so it is searched for instead.
     let body = ask(&app, "prusament galaxy").await;
-    assert_eq!(body["intent"], "unknown");
-    assert!(body["spools"].as_array().unwrap().is_empty());
 
-    // ...but the same words work as a plain search, which is the fallback the
-    // box makes on that intent.
-    let (status, found) = app.get("/api/spools?q=prusament%20galaxy").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(found.as_array().unwrap().len(), 1);
+    assert_eq!(body["intent"], "list");
+    assert_eq!(body["spools"].as_array().unwrap().len(), 1);
+    assert!(body["answer"].as_str().unwrap().contains("Found 1 spool"));
 
     app.cleanup().await;
 }

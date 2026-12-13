@@ -51,10 +51,9 @@
       .then(function (json) {
         lastAnswer = json.answer || "";
         say(lastAnswer);
+        // The server falls back to a search when the question's slots find
+        // nothing, so anything it returns is worth showing.
         showSpools(json.spools);
-        // The box is a search box too: when the sentence could not be turned
-        // into a question, show what a plain search of the same words finds.
-        if (json.intent === "unknown") searchFallback(query);
         if (json.intent === "move") {
           // A voice-triggered move changes the page contents.
           setTimeout(function () {
@@ -114,27 +113,6 @@
       box.appendChild(spoolEntry(spool));
     });
     return true;
-  }
-
-  function searchFallback(text) {
-    fetch("/api/spools?q=" + encodeURIComponent(text))
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (spools) {
-        if (!Array.isArray(spools) || !spools.length) return;
-        var heading = document.createElement("div");
-        heading.className = "answer-results-heading";
-        heading.textContent = "Search results";
-        var box = resultList();
-        answerEl.insertBefore(heading, box);
-        spools.forEach(function (spool) {
-          box.appendChild(spoolEntry(spool));
-        });
-      })
-      .catch(function () {
-        /* the spoken answer is still there */
-      });
   }
 
   if (textInput) {

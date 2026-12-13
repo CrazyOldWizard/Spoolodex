@@ -142,6 +142,17 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- **The ask box gave up before it searched.** A question whose slots matched
+  nothing answered "I couldn't find any spool" even when a plain search of the
+  same words would have found one — the fallback ran in the browser and changed
+  only what was shown, never the spoken sentence. The retry now happens inside
+  `/api/query`, before the answer is written: "where is the silk" (a sub-type the
+  slot filter does not look at) reports where it is, and the failure sentence is
+  reserved for the case where the parsed query and the search both come up
+  empty. The question's framing ("where is the") is dropped before searching, so
+  FTS's all-terms match is not defeated by words that were never on the spool;
+  an unrecognised question that does match comes back as `intent: "list"` with
+  the spools instead of guidance.
 - **"Change selection" kept nothing.** Coming back from a sheet dropped every
   tick, because the link pointed at a bare `/labels`. The sheet now carries its
   codes back with it, so the picker opens with the same boxes ticked and only

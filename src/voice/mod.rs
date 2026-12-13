@@ -26,16 +26,99 @@ pub async fn answer(pool: &SqlitePool, text: &str) -> AppResult<QueryOutcome> {
     let query = parser::parse(text);
 
     match query.intent {
-        Intent::Unknown => Ok(outcome(query.intent, unknown_answer(text))),
+        Intent::Unknown => unknown_or_search(pool, text).await,
         Intent::Move => move_spool(pool, &query).await,
         Intent::WhatIsIn => what_is_in(pool, &query).await,
-        Intent::WhatBinsHave => what_bins_have(pool, &query).await,
-        Intent::WhereIs => where_is(pool, &query).await,
+        Intent::WhatBinsHave => what_bins_have(pool, &query, text).await,
+        Intent::WhereIs => where_is(pool, &query, text).await,
         Intent::HowMany => how_many(pool, &query).await,
         Intent::CountAll => count_all(pool).await,
         Intent::Unassigned => unassigned(pool).await,
-        Intent::List => list(pool, &query).await,
+        Intent::List => list(pool, &query, text).await,
     }
+}
+
+/// A question is only allowed to say nothing was found once both ways of
+/// looking — the parsed slots and a plain search — have come up empty.
+async fn matched_spools(pool: &SqlitePool, query: &Query, text: &str) -> AppResult<Vec<Spool>> {
+    let found = matching_spools(pool, query).await?;
+    if !found.is_empty() {
+        return Ok(found);
+    }
+
+    search_spools(pool, text).await
+}
+
+/// Live spools matching a free-text search, in rank order. The question's own
+/// framing is dropped first, so "where is the silk" searches for `silk`.
+async fn search_spools(pool: &SqlitePool, text: &str) -> AppResult<Vec<Spool>> {
+    let text = searchable(text);
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let ids = repo::search_spool_ids(pool, &text).await?;
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut builder: QueryBuilder<sqlx::Sqlite> =
+        QueryBuilder::new("SELECT * FROM spools WHERE retired_at IS NULL AND id IN (");
+    let mut separated = builder.separated(", ");
+    for id in &ids {
+        separated.push_bind(*id);
+    }
+    builder.push(")");
+
+    let rows = builder.build_query_as::<Spool>().fetch_all(pool).await?;
+    let mut by_id: HashMap<i64, Spool> = rows.into_iter().map(|spool| (spool.id, spool)).collect();
+
+    Ok(ids.into_iter().filter_map(|id| by_id.remove(&id)).collect())
+}
+
+/// The words worth searching for: the question's framing ("where is the")
+/// would otherwise have to appear on the spool itself, and FTS ANDs its terms.
+fn searchable(text: &str) -> String {
+    const STOP: [&str; 32] = [
+        "a",
+        "an",
+        "and",
+        "any",
+        "are",
+        "at",
+        "bin",
+        "bins",
+        "do",
+        "find",
+        "for",
+        "has",
+        "have",
+        "how",
+        "i",
+        "in",
+        "is",
+        "list",
+        "location",
+        "locations",
+        "many",
+        "me",
+        "my",
+        "of",
+        "on",
+        "shelf",
+        "shelves",
+        "show",
+        "the",
+        "to",
+        "what",
+        "where",
+    ];
+
+    text.split(|c: char| !c.is_alphanumeric() && c != '+' && c != '-')
+        .filter(|word| !word.is_empty())
+        .filter(|word| !STOP.contains(&word.to_ascii_lowercase().as_str()))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn outcome(intent: Intent, answer: String) -> QueryOutcome {
@@ -159,8 +242,8 @@ async fn resolve_location(pool: &SqlitePool, text: &str) -> AppResult<Option<i64
     .await?)
 }
 
-async fn where_is(pool: &SqlitePool, query: &Query) -> AppResult<QueryOutcome> {
-    let spools = matching_spools(pool, query).await?;
+async fn where_is(pool: &SqlitePool, query: &Query, text: &str) -> AppResult<QueryOutcome> {
+    let spools = matched_spools(pool, query, text).await?;
     let locations = repo::location_map(pool).await?;
 
     let answer = if spools.is_empty() {
@@ -190,8 +273,8 @@ async fn where_is(pool: &SqlitePool, query: &Query) -> AppResult<QueryOutcome> {
     Ok(result)
 }
 
-async fn what_bins_have(pool: &SqlitePool, query: &Query) -> AppResult<QueryOutcome> {
-    let spools = matching_spools(pool, query).await?;
+async fn what_bins_have(pool: &SqlitePool, query: &Query, text: &str) -> AppResult<QueryOutcome> {
+    let spools = matched_spools(pool, query, text).await?;
     let locations = repo::location_map(pool).await?;
 
     let mut grouped: HashMap<Option<i64>, Vec<String>> = HashMap::new();
@@ -342,10 +425,16 @@ async fn unassigned(pool: &SqlitePool) -> AppResult<QueryOutcome> {
     Ok(result)
 }
 
-async fn list(pool: &SqlitePool, query: &Query) -> AppResult<QueryOutcome> {
-    let spools = matching_spools(pool, query).await?;
+async fn list(pool: &SqlitePool, query: &Query, text: &str) -> AppResult<QueryOutcome> {
+    let spools = matched_spools(pool, query, text).await?;
     let locations = repo::location_map(pool).await?;
 
+    Ok(list_outcome(spools, locations))
+}
+
+/// The answer for "here is a set of spools", shared by a plain list and by a
+/// question that only made sense once it was treated as a search.
+fn list_outcome(spools: Vec<Spool>, locations: HashMap<i64, Location>) -> QueryOutcome {
     let answer = if spools.is_empty() {
         "Nothing matches that.".to_string()
     } else {
@@ -367,7 +456,19 @@ async fn list(pool: &SqlitePool, query: &Query) -> AppResult<QueryOutcome> {
     let mut result = outcome(Intent::List, answer);
     result.spools = spools;
     result.locations = locations.into_values().collect();
-    Ok(result)
+    result
+}
+
+/// A question the parser could not classify still becomes a search. Only when
+/// that search is empty too does the guidance message come back.
+async fn unknown_or_search(pool: &SqlitePool, text: &str) -> AppResult<QueryOutcome> {
+    let spools = search_spools(pool, text).await?;
+    if spools.is_empty() {
+        return Ok(outcome(Intent::Unknown, unknown_answer(text)));
+    }
+
+    let locations = repo::location_map(pool).await?;
+    Ok(list_outcome(spools, locations))
 }
 
 async fn move_spool(pool: &SqlitePool, query: &Query) -> AppResult<QueryOutcome> {
