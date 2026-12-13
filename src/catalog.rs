@@ -67,6 +67,10 @@ pub struct CatalogHit {
     pub density: Option<f64>,
     pub extruder_temp: Option<i64>,
     pub bed_temp: Option<i64>,
+    /// The product name with the material and brand taken out. Derived, not
+    /// stored: the row keeps the provider's own wording.
+    #[sqlx(default)]
+    pub color_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -140,7 +144,17 @@ impl RemoteFilament {
     pub fn to_hit(&self, source: &str) -> Option<CatalogHit> {
         let remote_id = tidy(&self.id)?;
         let manufacturer = tidy(&self.manufacturer)?;
-        let material = tidy(&self.material)?;
+
+        // A provider that left the material blank or wrote "UNKNOWN" usually
+        // still names it in the product name ("PLA+ Black") or the finish.
+        let haystack = [self.name.as_deref(), self.finish.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let material = tidy(&self.material)
+            .filter(|material| !crate::filament::is_unknown(material))
+            .or_else(|| crate::filament::infer_material(&haystack).map(str::to_string))?;
 
         Some(CatalogHit {
             // Prefixed so two providers can never collide on their own ids.
@@ -160,6 +174,7 @@ impl RemoteFilament {
             density: self.density.filter(|d| *d > 0.0),
             extruder_temp: whole(self.extruder_temp),
             bed_temp: whole(self.bed_temp),
+            color_name: None,
         })
     }
 }
@@ -380,10 +395,20 @@ pub async fn search(pool: &SqlitePool, query: &str, limit: i64) -> AppResult<Vec
         .push(" ORDER BY manufacturer COLLATE NOCASE, name COLLATE NOCASE LIMIT ")
         .push_bind(limit.clamp(1, MAX_SEARCH_RESULTS));
 
-    Ok(builder
+    let mut hits = builder
         .build_query_as::<CatalogHit>()
         .fetch_all(pool)
-        .await?)
+        .await?;
+
+    // The colour a form should fill is the name without the material and brand,
+    // which is what makes "PLA+ Black" land in the colour field as "Black".
+    for hit in &mut hits {
+        hit.color_name = hit.name.as_deref().and_then(|name| {
+            crate::filament::derive_color_name(name, &hit.manufacturer, &hit.material)
+        });
+    }
+
+    Ok(hits)
 }
 
 /// Brands from the catalogue, the user's own list, and spools already created.
@@ -447,6 +472,18 @@ pub async fn add_brand(pool: &SqlitePool, name: &str) -> AppResult<bool> {
     Ok(affected > 0)
 }
 
+/// Remember a brand mentioned while saving a spool. Best effort: recording the
+/// name must never fail the save that mentioned it.
+pub async fn remember_brand(pool: &SqlitePool, name: Option<&str>) {
+    let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
+        return;
+    };
+
+    if let Err(error) = add_brand(pool, name).await {
+        tracing::warn!(?error, brand = name, "could not remember the brand");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -492,6 +529,20 @@ mod tests {
         assert_eq!(hit.diameter_mm, Some(1.75));
         assert_eq!(hit.extruder_temp, Some(210));
         assert_eq!(hit.bed_temp, Some(60));
+    }
+
+    #[test]
+    fn infers_a_missing_material_from_the_product_name() {
+        let hit =
+            remote(r#"{"id":"x","manufacturer":"SUNLU","name":"PLA+ Black","material":"UNKNOWN"}"#)
+                .to_hit("ofd")
+                .expect("the name identifies the material");
+
+        assert_eq!(hit.material, "PLA+");
+        assert!(
+            hit.color_name.is_none(),
+            "the colour is derived when searching, not stored"
+        );
     }
 
     #[test]

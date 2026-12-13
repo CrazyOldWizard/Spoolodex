@@ -4,6 +4,29 @@ use axum::http::{header, StatusCode};
 use common::TestApp;
 
 #[tokio::test]
+async fn every_page_captures_a_scan() {
+    let app = TestApp::new().await;
+
+    for uri in ["/scan", "/spools", "/locations"] {
+        let (status, body, _) = app.get_raw(uri).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            body.contains("/static/scan-capture.js"),
+            "{uri} must load the capture script"
+        );
+    }
+
+    let (status, body, _) = app.get_raw("/static/scan-capture.js").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("MAX_MS_PER_CHAR"),
+        "the script is served from the binary"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn deep_link_hands_the_code_to_the_scan_page() {
     let app = TestApp::new().await;
     let spool = app.spool("PLA", "Red").await;

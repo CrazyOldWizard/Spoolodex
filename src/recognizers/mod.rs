@@ -57,6 +57,18 @@ impl Suggestion {
         self.color_hex = tidy(self.color_hex);
         self.name = tidy(self.name);
         self.image_url = tidy(self.image_url);
+
+        // A provider that did not name the material often names it in the
+        // product ("PLA+ Black"), which is better than leaving it blank.
+        if self.material.is_none() {
+            let haystack = [self.name.as_deref(), self.color_name.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ");
+            self.material = crate::filament::infer_material(&haystack).map(str::to_string);
+        }
+
         self
     }
 }

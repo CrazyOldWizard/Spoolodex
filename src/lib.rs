@@ -8,6 +8,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod events;
+pub mod filament;
 pub mod images;
 pub mod models;
 pub mod recognizers;

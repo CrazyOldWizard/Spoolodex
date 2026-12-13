@@ -39,6 +39,21 @@ All notable changes are recorded here. The format follows
   query matched is now listed under the answer as a vertical row of swatch, brand,
   colour, material and code, and a question the parser cannot turn into a query
   falls back to a search of the same words and shows those results instead.
+- **A scan is caught on every page.** A keyboard-wedge scanner types into
+  whatever has focus, so scanning while the spools or locations page was open
+  sent the code into a search box or nowhere. A scan-shaped burst of keystrokes
+  (fast, ending in Enter) is now recognised on every page and handed to
+  `/scan/{code}`, including when it lands in a focused empty box — the page's own
+  form submit is suppressed. Ordinary typing is left alone, and a scan made by
+  the server-side bridge pulls every open page to `/scan` as well.
+- **Catalogue hits fill a cleaner form.** A provider that left `material` blank
+  or wrote `UNKNOWN` usually names it in the product ("PLA+ Black"); the material
+  is inferred from the name and finish, and the colour field now gets the product
+  name minus the material and brand, so it receives "Black" rather than "PLA+
+  Black". Barcode and photo suggestions get the same inference.
+- **Brands remember themselves.** A brand typed while adding or editing a spool
+  joins the known-brands list, so it is offered next time without a separate
+  "add a brand" step. Case-insensitive, so "SUNLU" and "Sunlu" stay one entry.
 - **Info labels that only report.** A second barcode per record answers a
   question instead of starting a move: `INFO-SP-0001` says which bin holds that
   spool, and `INFO-BIN-0001` lists the filaments inside the bin — code, brand,

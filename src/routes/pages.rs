@@ -107,6 +107,7 @@ pub fn router() -> Router<AppState> {
         .route("/spools/{id_or_code}/photo", post(upload_photo_form))
         .route("/static/add.js", get(add_js))
         .route("/static/search.js", get(search_js))
+        .route("/static/scan-capture.js", get(scan_capture_js))
         .route("/static/labels.js", get(labels_js))
         .route("/static/swatches.js", get(swatches_js))
         .route("/static/voice.js", get(voice_js))
@@ -1720,6 +1721,9 @@ async fn apply_spool_edit(
 
     tx.commit().await?;
 
+    // A brand typed here should be offered next time, on any spool.
+    crate::catalog::remember_brand(&state.pool, form.brand.as_deref()).await;
+
     if target_location != spool.location_id {
         state.bus.publish(Event::SpoolMoved {
             spool_id: spool.id,
@@ -2107,6 +2111,13 @@ async fn search_js() -> Response {
     asset(
         "text/javascript; charset=utf-8",
         include_str!("../../static/search.js"),
+    )
+}
+
+async fn scan_capture_js() -> Response {
+    asset(
+        "text/javascript; charset=utf-8",
+        include_str!("../../static/scan-capture.js"),
     )
 }
 

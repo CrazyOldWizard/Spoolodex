@@ -182,7 +182,9 @@
     setField("brand", hit.manufacturer);
     setSelect("material", hit.material);
     setField("variant", hit.variant);
-    setField("color_name", hit.name);
+    // The provider's name repeats the material and brand; the server strips
+    // them so "PLA+ Black" fills the colour field as "Black".
+    setField("color_name", hit.color_name || hit.name);
     setField("weight_total_g", hit.weight_g);
 
     var color = document.getElementById("color-hex");

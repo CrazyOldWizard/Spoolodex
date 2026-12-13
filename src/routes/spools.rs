@@ -172,6 +172,9 @@ pub async fn insert_spool(
 
     tx.commit().await?;
 
+    // A brand typed here should be offered next time, on any spool.
+    crate::catalog::remember_brand(&state.pool, body.brand.as_deref()).await;
+
     let spool = repo::find_spool(&state.pool, &id.to_string()).await?;
     state.bus.publish(Event::SpoolCreated {
         spool_id: spool.id,
@@ -242,6 +245,9 @@ async fn update(
 
     query.push(" WHERE id = ").push_bind(spool.id);
     query.build().execute(&state.pool).await?;
+
+    let brand = clean(&body.brand);
+    crate::catalog::remember_brand(&state.pool, brand.as_deref()).await;
 
     detail(State(state), Path(id_or_code)).await
 }

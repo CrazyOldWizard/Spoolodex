@@ -86,11 +86,20 @@ states what happened and the page reloads to show the new state.
 
 ### Adding a spool
 
+- **Catalogue** — search SpoolmanDB and the Open Filament Database locally, then
+  pick a match to fill the form. When a provider left the material blank or wrote
+  `UNKNOWN` but named it in the product ("PLA+ Black"), the material is inferred
+  from the name, and the material and brand are taken out of it before the
+  remainder goes in the colour field.
 - **Manual** — the form takes under 10 seconds; it is the fallback for everything.
 - **Barcode** — scan a retail UPC/EAN and pick a candidate. Only the box usually
   has one, so this is a bonus path rather than the main one.
 - **Photo** — photograph the spool, label, or box and let the vision provider
   prefill the form. Disabled, with an explanation, when no key is configured.
+
+A brand typed into a spool — while adding or editing — is remembered in the
+brands table, so it is offered as a suggestion next time and survives the spool
+being renamed or deleted.
 
 The form also accepts an optional **sticker code**. Fill it with a pre-printed
 barcode's number and that number becomes the spool's scan code, which is the
@@ -466,6 +475,13 @@ Pre-printed sheets that name things `SPOOL-0001` or `BIN-01` still scan: a code
 that does not match literally is retried in this app's own form (`SP-0001`,
 `BIN-0001`). The literal code always wins, so a short code you chose yourself is
 never shadowed.
+
+A scan is caught on every page, not just `/scan`. A keyboard-wedge scanner's
+keystrokes are buffered by `/static/scan-capture.js` and, if they arrived at
+scanner speed and ended with Enter, handed to `/scan/{code}` — including when
+they land in a focused, empty search box, where the form submit is suppressed.
+Keystrokes that look like typing are left alone, so the search boxes still work.
+A scan from the server-side bridge (below) pulls every open page to `/scan` too.
 
 ### Scanning with a USB scanner
 

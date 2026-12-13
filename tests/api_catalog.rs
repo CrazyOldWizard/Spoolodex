@@ -35,6 +35,10 @@ async fn catalog_search_narrows_with_every_term() {
     assert_eq!(body["count"], 1, "one brand match: {body}");
     assert_eq!(body["results"][0]["manufacturer"], "SUNLU");
     assert_eq!(body["results"][0]["color_hex"], "#1a1a1a");
+    assert_eq!(
+        body["results"][0]["color_name"], "Black",
+        "the material is taken out of the product name"
+    );
 
     let (_, body) = app.get("/api/catalog/search?q=sunlu+matte").await;
     assert_eq!(body["count"], 1, "sub-type is searchable");
@@ -98,6 +102,60 @@ async fn brands_merge_catalogue_user_and_spool_entries() {
         .await;
     assert_eq!(status, StatusCode::OK, "case-insensitive duplicate");
     assert_eq!(body["created"], false);
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_brand_typed_on_a_spool_is_remembered() {
+    let app = TestApp::new().await;
+
+    app.post(
+        "/api/spools",
+        serde_json::json!({ "material": "PLA", "brand": "Filament PM" }),
+    )
+    .await;
+
+    let (status, body) = app.get("/api/catalog/brands").await;
+    assert_eq!(status, StatusCode::OK);
+    let brands: Vec<String> = body["brands"]
+        .as_array()
+        .expect("brands array")
+        .iter()
+        .map(|v| v.as_str().unwrap_or_default().to_string())
+        .collect();
+    assert!(
+        brands.iter().any(|brand| brand == "Filament PM"),
+        "the typed brand joins the list: {brands:?}"
+    );
+
+    // Editing a spool remembers the new brand too, and a different case must
+    // not add a second entry.
+    let (_, created) = app
+        .post(
+            "/api/spools",
+            serde_json::json!({ "material": "PETG", "brand": "Overture" }),
+        )
+        .await;
+    let code = created["short_code"].as_str().expect("short_code");
+    app.patch(
+        &format!("/api/spools/{code}"),
+        serde_json::json!({ "brand": "filament pm" }),
+    )
+    .await;
+
+    let (_, body) = app.get("/api/catalog/brands").await;
+    let count = body["brands"]
+        .as_array()
+        .expect("brands array")
+        .iter()
+        .filter(|brand| {
+            brand
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case("filament pm"))
+        })
+        .count();
+    assert_eq!(count, 1, "case variants are one brand");
 
     app.cleanup().await;
 }
