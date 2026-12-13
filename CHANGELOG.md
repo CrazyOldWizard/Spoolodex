@@ -18,6 +18,12 @@ All notable changes are recorded here. The format follows
   beside *Save changes*. It saves exactly the same way and then goes back to
   `/spools` or `/locations` instead of the record, so a run of edits does not
   need a click on the breadcrumb between each one.
+- **Print onto a part-used sheet.** A run always started at the first die cut, so
+  feeding a half-empty sheet back through the printer wasted the rest of it. The
+  print page now offers *Labels already used on this sheet* (`skip=N`), which
+  leaves that many slots blank at the front and starts the real labels where the
+  paper left off. The gap is echoed in the summary line, and the number is kept
+  with the sheet so it can be adjusted without re-picking anything.
 - **Info labels that only report.** A second barcode per record answers a
   question instead of starting a move: `INFO-SP-0001` says which bin holds that
   spool, and `INFO-BIN-0001` lists the filaments inside the bin — code, brand,
@@ -108,9 +114,17 @@ All notable changes are recorded here. The format follows
 - **Page shortcuts are buttons.** The label-sheet and live/retired shortcuts at
   the top of `/spools` and `/locations` were plain text links and read as body
   copy. They now use the same secondary-button styling as the rest of the app.
+- **Picking labels got faster.** Shift+click extends the last tick down a run of
+  rows in the same column, and a new *Select unassigned* button ticks the label
+  box of every spool that has no bin yet. Neither touches the other column, since
+  a label and an info label are different stickers.
 
 ### Fixed
 
+- **"Change selection" kept nothing.** Coming back from a sheet dropped every
+  tick, because the link pointed at a bare `/labels`. The sheet now carries its
+  codes back with it, so the picker opens with the same boxes ticked and only
+  the adjustment is left to make.
 - **Pre-printed label sheets now scan.** Sheets in the wild say `SPOOL-0001` and
   `BIN-01`; this build generates `SP-0001` and `BIN-0001`. A code that does not
   match literally is retried in canonical form, while the literal code always

@@ -412,7 +412,9 @@ Two label styles are produced per spool and per location:
 
 `/labels` lists every live spool and location with a tick box for each, so a
 sheet holds only what still needs printing — tick a handful after adding new
-spools, rather than reprinting the whole set. Each row offers two barcodes:
+spools, rather than reprinting the whole set. Shift+click extends the last tick
+down a run of rows in the same column, and **Select unassigned** ticks the label
+box of every spool that has no bin yet. Each row offers two barcodes:
 
 | Tick | Code | Scanning it |
 |---|---|---|
@@ -433,6 +435,12 @@ stock (2.625" × 1" labels, 0.125" gutter). Print at **100% / actual size**; "fi
 to page" moves every label off its die cut. Add `start` and `count` to print a
 blank numbered range before the spools exist, and `codes=SP-0001,INFO-BIN-0002`
 to print a chosen set from a link.
+
+A print run no longer has to start at the first die cut: **Labels already used
+on this sheet** (`skip=N`) leaves that many slots blank, so a part-used sheet
+can go through the printer again and the new labels land where the paper left
+off. **Change selection** returns to the picker with the same ticks, so adjusting
+a run does not mean re-ticking everything.
 
 Pre-printed sheets that name things `SPOOL-0001` or `BIN-01` still scan: a code
 that does not match literally is retried in this app's own form (`SP-0001`,

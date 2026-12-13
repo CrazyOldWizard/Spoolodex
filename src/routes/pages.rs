@@ -768,6 +768,13 @@ pub struct LabelParams {
     start: Option<u32>,
     #[serde(default)]
     count: Option<usize>,
+    /// `pick=1` shows the picker with `codes` already ticked, rather than
+    /// printing them — what "Change selection" comes back to.
+    #[serde(default)]
+    pick: Option<String>,
+    /// Labels already used off the sheet, left blank at the front of the next run.
+    #[serde(default)]
+    skip: Option<usize>,
 }
 
 pub struct LabelCell {
@@ -776,6 +783,12 @@ pub struct LabelCell {
     pub art: String,
     pub left: f64,
     pub top: f64,
+}
+
+/// A query parameter the reprint form must carry, e.g. one picked code.
+pub struct SheetField {
+    pub name: &'static str,
+    pub value: String,
 }
 
 #[derive(Template)]
@@ -787,6 +800,12 @@ struct LabelsPage {
     caption: String,
     /// True when more codes were picked than one run can print.
     capped: bool,
+    /// How many already-used labels were left blank at the front of the sheet.
+    skipped: usize,
+    /// Where "Change selection" goes, with this run's picks still ticked.
+    change_href: String,
+    /// Enough of the request to rebuild the same sheet with a different `skip`.
+    reprint_fields: Vec<SheetField>,
 }
 
 /// One code to print, with the words and artwork that go on it.
@@ -801,6 +820,14 @@ async fn labels(
     Query(params): Query<LabelParams>,
     RawQuery(raw): RawQuery,
 ) -> AppResult<Html<String>> {
+    if wants_retired(params.pick.as_deref()) {
+        return Ok(Html(
+            label_picker(&state, params.codes.as_deref())
+                .await?
+                .render()?,
+        ));
+    }
+
     let picked = picked_codes(&params, raw.as_deref());
     if !picked.is_empty() {
         let specs: Vec<LabelSpec> = picked.into_iter().map(label_spec).collect();
@@ -811,7 +838,7 @@ async fn labels(
             .map(|spec| code_kind(&spec.code))
             .unwrap_or("spool")
             .to_string();
-        return render_sheet(specs, caption, kind);
+        return render_sheet(specs, caption, kind, params.skip, None, None);
     }
 
     let kind = match params
@@ -824,7 +851,13 @@ async fn labels(
         // `start` on its own has always meant a blank spool sheet.
         None if params.start.is_some() => "spool".to_string(),
         // Nothing to print and nothing named: show what there is to pick.
-        None => return Ok(Html(label_picker(&state).await?.render()?)),
+        None => {
+            return Ok(Html(
+                label_picker(&state, params.codes.as_deref())
+                    .await?
+                    .render()?,
+            ))
+        }
     };
     let count = params
         .count
@@ -864,21 +897,39 @@ async fn labels(
         .map(|code| LabelSpec { code, caption, art })
         .collect();
 
-    render_sheet(specs, caption.to_string(), kind)
+    render_sheet(
+        specs,
+        caption.to_string(),
+        kind,
+        params.skip,
+        params.start,
+        params.count,
+    )
 }
 
 /// Lay the codes out on as many 30-up sheets as they need.
+///
+/// `skip` leaves that many die cuts empty at the front, so a part-used sheet
+/// can be fed through again and printing resumes where the paper left off.
 fn render_sheet(
     mut specs: Vec<LabelSpec>,
     caption: String,
     kind: String,
+    skip: Option<usize>,
+    start: Option<u32>,
+    count: Option<usize>,
 ) -> AppResult<Html<String>> {
     let wanted = specs.len();
     specs.truncate(MAX_LABELS);
     let total = specs.len();
+    let skipped = skip.unwrap_or(0).min(LABELS_PER_SHEET.saturating_sub(1));
     let mut sheets: Vec<Vec<LabelCell>> = Vec::new();
 
-    for (index, spec) in specs.into_iter().enumerate() {
+    let slots = (0..skipped)
+        .map(|_| None)
+        .chain(specs.into_iter().map(Some));
+
+    for (index, spec) in slots.enumerate() {
         let slot = index % LABELS_PER_SHEET;
         if slot == 0 {
             sheets.push(Vec::with_capacity(LABELS_PER_SHEET));
@@ -886,17 +937,64 @@ fn render_sheet(
         let column = slot % LABEL_COLUMNS;
         let row = slot / LABEL_COLUMNS;
 
+        let (code, caption, art) = match spec {
+            Some(spec) => (spec.code, spec.caption.to_string(), spec.art.to_string()),
+            None => (String::new(), String::new(), String::new()),
+        };
+
         sheets
             .last_mut()
             .expect("a sheet was just pushed")
             .push(LabelCell {
-                code: spec.code,
-                caption: spec.caption.to_string(),
-                art: spec.art.to_string(),
+                code,
+                caption,
+                art,
                 left: LABEL_MARGIN_X_PT + column as f64 * (LABEL_WIDTH_PT + LABEL_GAP_X_PT),
                 top: LABEL_MARGIN_Y_PT + row as f64 * LABEL_HEIGHT_PT,
             });
     }
+
+    let codes: Vec<String> = sheets
+        .iter()
+        .flatten()
+        .map(|cell| cell.code.clone())
+        .filter(|code| !code.is_empty())
+        .collect();
+
+    let change_href = if codes.is_empty() {
+        format!("/labels?pick=1&kind={}", urlencode(&kind))
+    } else {
+        format!("/labels?pick=1&codes={}", urlencode(&codes.join(",")))
+    };
+
+    // The reprint form repeats the same request with a different `skip`.
+    let reprint_fields = if codes.is_empty() {
+        let mut fields = vec![SheetField {
+            name: "kind",
+            value: kind.clone(),
+        }];
+        if let Some(start) = start {
+            fields.push(SheetField {
+                name: "start",
+                value: start.to_string(),
+            });
+        }
+        if let Some(count) = count {
+            fields.push(SheetField {
+                name: "count",
+                value: count.to_string(),
+            });
+        }
+        fields
+    } else {
+        codes
+            .iter()
+            .map(|code| SheetField {
+                name: "code",
+                value: code.clone(),
+            })
+            .collect()
+    };
 
     Ok(Html(
         LabelsPage {
@@ -905,6 +1003,9 @@ fn render_sheet(
             kind,
             caption,
             capped: total < wanted,
+            skipped,
+            change_href,
+            reprint_fields,
         }
         .render()?,
     ))
@@ -1042,11 +1143,28 @@ struct PickerRow {
     info_code: String,
     title: String,
     detail: String,
+    /// Ticked on arrival, when the print page sent its picks back.
+    code_checked: bool,
+    info_checked: bool,
+    /// No location holds this spool, so "select unassigned" offers its label.
+    unassigned: bool,
 }
 
 /// Everything that could be labelled, so a sheet holds only what is left to
 /// print rather than every record each time.
-async fn label_picker(state: &AppState) -> AppResult<LabelPickerPage> {
+///
+/// `preselect` is the comma-separated list the print page came back with, so
+/// "Change selection" does not throw the previous ticks away.
+async fn label_picker(state: &AppState, preselect: Option<&str>) -> AppResult<LabelPickerPage> {
+    let ticked: std::collections::HashSet<String> = preselect
+        .map(|list| {
+            list.split(',')
+                .map(|code| code.trim().to_ascii_uppercase())
+                .filter(|code| !code.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
     let spools = sqlx::query_as::<_, Spool>(
         "SELECT * FROM spools WHERE retired_at IS NULL ORDER BY short_code",
     )
@@ -1072,15 +1190,24 @@ async fn label_picker(state: &AppState) -> AppResult<LabelPickerPage> {
 
     let spools = spools
         .into_iter()
-        .map(|spool| PickerRow {
-            detail: spool
-                .location_id
-                .and_then(|id| places.get(&id))
-                .map(|place| place.short_code.clone())
-                .unwrap_or_else(|| "unassigned".to_string()),
-            info_code: crate::scan_code::info_payload(&spool.short_code),
-            code: spool.short_code.clone(),
-            title: spool_title(&spool),
+        .map(|spool| {
+            let info_code = crate::scan_code::info_payload(&spool.short_code);
+            let code_checked = ticked.contains(&spool.short_code.to_ascii_uppercase());
+            let info_checked = ticked.contains(&info_code.to_ascii_uppercase());
+
+            PickerRow {
+                detail: spool
+                    .location_id
+                    .and_then(|id| places.get(&id))
+                    .map(|place| place.short_code.clone())
+                    .unwrap_or_else(|| "unassigned".to_string()),
+                unassigned: spool.location_id.is_none(),
+                info_code,
+                code: spool.short_code.clone(),
+                title: spool_title(&spool),
+                code_checked,
+                info_checked,
+            }
         })
         .collect();
 
@@ -1088,8 +1215,12 @@ async fn label_picker(state: &AppState) -> AppResult<LabelPickerPage> {
         .into_iter()
         .map(|place| {
             let held = counts.get(&place.id).copied().unwrap_or(0);
+            let info_code = crate::scan_code::info_payload(&place.short_code);
             PickerRow {
-                info_code: crate::scan_code::info_payload(&place.short_code),
+                code_checked: ticked.contains(&place.short_code.to_ascii_uppercase()),
+                info_checked: ticked.contains(&info_code.to_ascii_uppercase()),
+                unassigned: false,
+                info_code,
                 title: place.name.clone(),
                 detail: format!(
                     "{} · {held} spool{}",

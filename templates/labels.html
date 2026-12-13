@@ -11,6 +11,10 @@
       {{ sheets.len() }} sheet{% if sheets.len() != 1 %}s{% endif %}.
       Print at <strong>100% / actual size</strong> — "fit to page" will shift
       every label off its die cut. Turn off headers and footers.
+      {% if skipped > 0 %}
+      <br />{{ skipped }} already-used label{% if skipped != 1 %}s{% endif %}
+      left blank at the start.
+      {% endif %}
     </p>
     {% if capped %}
     <p class="notice no-print">
@@ -20,10 +24,21 @@
     {% endif %}
     <p class="inline-form">
       <button type="button" onclick="window.print()">Print</button>
-      <a class="button secondary" href="/labels">Change selection</a>
-      <a class="button secondary" href="/labels?kind={{ kind }}&start=1&count=30">Print blank {{ kind }} sheet</a>
+      <a class="button secondary" href="{{ change_href }}">Change selection</a>
+      <a class="button secondary" href="/labels?kind={{ kind }}&amp;start=1&amp;count=30">Print blank {{ kind }} sheet</a>
       <a class="button secondary" href="/spools">Back to spools</a>
     </p>
+
+    <form class="inline-form" method="get" action="/labels">
+      {% for field in reprint_fields %}
+      <input type="hidden" name="{{ field.name }}" value="{{ field.value }}" />
+      {% endfor %}
+      <label class="muted small">
+        Labels already used on this sheet
+        <input name="skip" type="number" min="0" max="29" value="{{ skipped }}" />
+      </label>
+      <button type="submit" class="secondary">Reapply</button>
+    </form>
   </div>
 
   {% if total == 0 %}
@@ -37,6 +52,8 @@
   <div class="sheet">
     {% for label in sheet %}
     <div class="label" style="left: {{ label.left }}pt; top: {{ label.top }}pt">
+      {% if label.code.is_empty() %}
+      {% else %}
       {% if label.art.is_empty() %}
       {% else %}
       <img class="label-art" src="{{ label.art }}" alt="" />
@@ -46,6 +63,7 @@
         <div class="label-caption">{{ label.caption }}</div>
         <div class="label-code">{{ label.code }}</div>
       </div>
+      {% endif %}
     </div>
     {% endfor %}
   </div>

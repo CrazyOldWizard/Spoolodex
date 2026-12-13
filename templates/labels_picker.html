@@ -18,6 +18,7 @@
     <p class="inline-form">
       <button type="button" data-select="label">All labels</button>
       <button type="button" data-select="info">All info labels</button>
+      <button type="button" data-select="unassigned">Select unassigned</button>
       <button type="button" data-select="none">Clear</button>
       <span id="label-count" class="muted small"></span>
     </p>
@@ -39,11 +40,11 @@
       </thead>
       <tbody>
         {% for row in spools %}
-        <tr>
+        <tr{% if row.unassigned %} data-unassigned="true"{% endif %}>
           <td><input type="checkbox" name="code" value="{{ row.code }}"
-                     data-role="label" aria-label="Label for {{ row.code }}" /></td>
+                     {% if row.code_checked %}checked {% endif %}data-role="label" aria-label="Label for {{ row.code }}" /></td>
           <td><input type="checkbox" name="code" value="{{ row.info_code }}"
-                     data-role="info" aria-label="Info label for {{ row.code }}" /></td>
+                     {% if row.info_checked %}checked {% endif %}data-role="info" aria-label="Info label for {{ row.code }}" /></td>
           <td><code>{{ row.code }}</code></td>
           <td>{{ row.title }}</td>
           <td class="muted">{{ row.detail }}</td>
@@ -73,9 +74,9 @@
         {% for row in locations %}
         <tr>
           <td><input type="checkbox" name="code" value="{{ row.code }}"
-                     data-role="label" aria-label="Label for {{ row.code }}" /></td>
+                     {% if row.code_checked %}checked {% endif %}data-role="label" aria-label="Label for {{ row.code }}" /></td>
           <td><input type="checkbox" name="code" value="{{ row.info_code }}"
-                     data-role="info" aria-label="Info label for {{ row.code }}" /></td>
+                     {% if row.info_checked %}checked {% endif %}data-role="info" aria-label="Info label for {{ row.code }}" /></td>
           <td><code>{{ row.code }}</code></td>
           <td>{{ row.title }}</td>
           <td class="muted">{{ row.detail }}</td>

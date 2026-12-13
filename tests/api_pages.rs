@@ -1345,3 +1345,133 @@ async fn the_picker_submits_one_code_per_ticked_box() {
 
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn change_selection_comes_back_with_the_same_ticks() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+    let bin = app.location("Bin A1", "bin").await;
+
+    let (status, body, _) = app
+        .get_raw(&format!("/labels?pick=1&codes={spool},INFO-{bin}"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body.matches("checked ").count(),
+        2,
+        "the two picked boxes come back ticked, and only those"
+    );
+    assert!(
+        !body.contains("class=\"sheet\""),
+        "coming back shows the picker, not the sheet"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_sheet_remembers_its_picks_for_change_selection() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+
+    let (status, body, _) = app.get_raw(&format!("/labels?codes={spool}")).await;
+    assert_eq!(status, StatusCode::OK);
+    // Askama escapes the ampersand; normalise whatever entity it chose.
+    let body = body.replace("&#38;", "&").replace("&amp;", "&");
+    assert!(
+        body.contains(&format!("href=\"/labels?pick=1&codes={spool}\"")),
+        "change selection carries the same codes back"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_picker_marks_which_spools_have_no_bin() {
+    let app = TestApp::new().await;
+    let bin = app.location("Bin A1", "bin").await;
+    let (_, loose) = app
+        .post("/api/spools", serde_json::json!({ "material": "PLA" }))
+        .await;
+    let (_, placed) = app
+        .post(
+            "/api/spools",
+            serde_json::json!({ "material": "PLA", "location": bin }),
+        )
+        .await;
+    let loose = loose["short_code"].as_str().unwrap().to_string();
+    let placed = placed["short_code"].as_str().unwrap().to_string();
+
+    let (status, body, _) = app.get_raw("/labels").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("data-select=\"unassigned\""),
+        "the picker offers the shortcut"
+    );
+
+    let rows: Vec<&str> = body.split("<tr").collect();
+    let loose_row = rows
+        .iter()
+        .find(|row| row.contains(&loose))
+        .expect("the unassigned spool's row");
+    assert!(
+        loose_row.contains("data-unassigned=\"true\""),
+        "an unassigned spool is marked"
+    );
+    let placed_row = rows
+        .iter()
+        .find(|row| row.contains(&placed))
+        .expect("the assigned spool's row");
+    assert!(
+        !placed_row.contains("data-unassigned=\"true\""),
+        "a spool with a bin is not marked"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_part_used_sheet_leaves_the_first_die_cuts_blank() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+
+    let (status, body, _) = app.get_raw(&format!("/labels?codes={spool}&skip=4")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body.matches("class=\"label\"").count(),
+        5,
+        "four blank slots plus the real label"
+    );
+    assert_eq!(
+        body.matches("/barcode/").count(),
+        1,
+        "only the real label is printed on"
+    );
+    assert!(
+        body.contains("top: 108pt"),
+        "the label starts on the second row, past the used die cuts"
+    );
+    assert!(
+        body.contains("4 already-used labels"),
+        "the sheet explains the gap"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_skip_larger_than_a_sheet_still_prints_something() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+
+    let (status, body, _) = app.get_raw(&format!("/labels?codes={spool}&skip=40")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body.matches("class=\"label\"").count(),
+        30,
+        "the skip is clamped to one short of a full sheet"
+    );
+    assert_eq!(body.matches("/barcode/").count(), 1);
+
+    app.cleanup().await;
+}
