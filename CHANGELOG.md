@@ -8,6 +8,15 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- **Any USB keyboard-wedge barcode scanner works without device setup.**
+  `ENABLE_SCANNER=1` now enables automatic discovery as well as opening
+  `/dev/input`: the server watches every USB HID keyboard node in
+  `/dev/input/by-id`, follows hotplug, and reads wired scanners and wireless
+  dongles side by side. A dongle often enumerates under a different name from
+  the wired cable even when both share the same USB vendor and product ID.
+  Automatic mode accepts only fast, Enter-terminated bursts of at least three
+  characters, so ordinary typing on another attached keyboard is ignored. An
+  explicit `scanner_device` / `SCANNER_DEVICE` still pins one device.
 - **Colour at a glance on the locations page.** Each row of the location tree
   now ends with the colours held in it: up to six dots, most-stocked first, and
   a `+N` when a place holds more distinct colours than that. Only spools stored

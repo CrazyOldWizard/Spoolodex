@@ -40,7 +40,7 @@ DROPIN_DIR=/etc/systemd/system/spoolodex.service.d
 if [ "${ENABLE_SCANNER:-0}" = "1" ]; then
     install -d "$DROPIN_DIR"
     install -m 0644 ./scanner.conf "$DROPIN_DIR/scanner.conf"
-    echo "Scanner bridge drop-in installed (set SCANNER_DEVICE to enable it)."
+    echo "Scanner bridge drop-in installed (automatic scanner discovery enabled)."
 fi
 
 systemctl daemon-reload

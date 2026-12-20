@@ -281,7 +281,8 @@ Precedence: environment variables → `$DATA_DIR/config.toml` → defaults.
 | `BARCODE_LOOKUP` | `on` | `off` disables the UPCitemdb / Open Food Facts pipeline |
 | `CATALOG_SYNC` | `on` | `off` disables the filament catalogue import |
 | `CATALOG_REFRESH_HOURS` | `24` | How stale the cached catalogue may get before a background refresh |
-| `SCANNER_DEVICE` | — | Enable the on-device barcode scanner bridge: a device path, or a fragment of a `/dev/input/by-id` name such as `0483_0115` |
+| `SCANNER_DEVICE` | — | Pin the on-device bridge to one device: a full path, or a fragment of its `/dev/input/by-id` name. Overrides auto-discovery |
+| `SCANNER_AUTO` | `off` | Read every USB HID keyboard as a scanner candidate (Linux; installed as `on` by `ENABLE_SCANNER=1`) |
 | `VISION_PROVIDER` | `none` | `none` or `openai`                    |
 | `OPENAI_API_KEY` | —   | Secret, environment-only; required by `VISION_PROVIDER=openai` |
 | `VISION_MODEL` | `gpt-4o-mini` | Any chat model that accepts images |
@@ -487,25 +488,34 @@ A scan from the server-side bridge (below) pulls every open page to `/scan` too.
 
 A USB barcode scanner types into whichever window has focus on the machine it is
 plugged into, so one attached to the server cannot reach a browser on a phone or
-laptop. Set `SCANNER_DEVICE` to let the server read the scanner itself:
-
-```toml
-# $DATA_DIR/config.toml
-scanner_device = "0483_0115"   # any fragment of the /dev/input/by-id name
-```
-
-The service reads `/dev/input` directly, collects keystrokes until Enter, and
-posts the scan to its own API. Every open `/scan` page picks it up within about
-a second, so the scanner can stay on the Pi while you watch from anywhere.
-
-`/dev/input` is hidden by the unit's sandbox, so this needs the drop-in:
+laptop. Let Spoolodex read scanners attached to the server by installing the
+scanner drop-in:
 
 ```bash
 # from the extracted tarball
 sudo ENABLE_SCANNER=1 bash ./install.sh
 ```
 
-Without it the bridge logs that it is waiting and never sees a keypress.
+That is the only setup. No device name or USB ID is needed. The drop-in opens
+`/dev/input` and turns on automatic discovery: Spoolodex watches every keyboard
+input node in `/dev/input/by-id`, including wired scanners, wireless dongles,
+and devices plugged in later. More than one may be connected at a time; whichever
+one sends a scan is read.
+
+The bridge reads `/dev/input` directly. Automatic mode accepts only fast,
+Enter-terminated bursts of at least three characters, like the browser-side
+keyboard capture. Ordinary typing on another keyboard attached to the Pi is
+left alone. Accepted scans are posted to the local API, and every open `/scan`
+page picks them up within about a second.
+
+If you need to pin one particular device, set `scanner_device` in
+`$DATA_DIR/config.toml` to its full path or a unique fragment of its by-id name
+(or set `SCANNER_DEVICE`). That disables auto-discovery. Remove an older
+`scanner_device` line if the bridge keeps opening the old device instead of
+discovering the new one.
+
+`/dev/input` is hidden without the drop-in, so the automatic bridge logs that it
+cannot list devices until the installer has been run with `ENABLE_SCANNER=1`.
 Scanner keystrokes are also delivered normally to any local desktop session, so
 if a browser is running on the Pi itself the scan arrives both ways.
 
@@ -528,4 +538,3 @@ offline.
 ## License
 
 MIT — see [LICENSE](./LICENSE).
-

@@ -36,9 +36,12 @@ pub struct Config {
     pub catalog_sync: bool,
     /// How stale the cached catalogue may get before it is refreshed.
     pub catalog_refresh_hours: i64,
-    /// Enable the on-device barcode scanner bridge. Accepts a device path or a
-    /// fragment of a `/dev/input/by-id` name.
+    /// Pin the on-device barcode scanner bridge to one device. Accepts a device
+    /// path or a fragment of a `/dev/input/by-id` name, and overrides auto mode.
     pub scanner_device: Option<String>,
+    /// Read every USB HID keyboard device, including ones plugged in later.
+    /// Only used when `scanner_device` is unset.
+    pub scanner_auto: bool,
     /// Vision provider: `none` or `openai`. Without a key this is forced off.
     pub vision_provider: String,
     pub vision_model: String,
@@ -62,6 +65,7 @@ impl Default for Config {
             catalog_sync: true,
             catalog_refresh_hours: DEFAULT_CATALOG_REFRESH_HOURS,
             scanner_device: None,
+            scanner_auto: false,
             vision_provider: "none".to_string(),
             vision_model: DEFAULT_VISION_MODEL.to_string(),
             openai_api_key: None,
@@ -128,6 +132,9 @@ impl Config {
             if !value.is_empty() {
                 config.scanner_device = Some(value);
             }
+        }
+        if let Ok(value) = std::env::var("SCANNER_AUTO") {
+            config.scanner_auto = parse_bool(&value);
         }
         if let Ok(provider) = std::env::var("VISION_PROVIDER") {
             let provider = provider.trim().to_ascii_lowercase();

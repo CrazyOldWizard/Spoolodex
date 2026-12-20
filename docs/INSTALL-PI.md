@@ -245,30 +245,42 @@ A keyboard-wedge scanner types into whichever window has focus **on the machine
 it is plugged into**, so a scanner on the Pi does nothing if you are watching
 Spoolodex from a laptop or phone. Let the server read it instead:
 
+Install with the scanner drop-in once (or again after upgrading):
+
 ```bash
-# 1. install with the sandbox drop-in (once, or on every upgrade)
 sudo ENABLE_SCANNER=1 bash ./install.sh
-
-# 2. find the device name
-ls /dev/input/by-id/
-
-# 3. point the app at it
-sudo tee -a /srv/spoolodex/data/config.toml <<'EOF'
-scanner_device = "0483_0115"
-EOF
-sudo systemctl restart spoolodex
-
-# 4. confirm it opened
-sudo journalctl -u spoolodex -n 20 --no-pager | grep -i scanner
 ```
 
-`scanner_device` accepts a full path, or any fragment of the `/dev/input/by-id`
-name — `0483_0115` is the USB vendor/product pair of a typical scanner. The
-bridge waits for the device, so plugging the scanner in after boot is fine.
+There is no device name or USB ID to configure. The installer opens
+`/dev/input` and enables automatic discovery. The server watches every USB HID
+keyboard in `/dev/input/by-id`, so a wired scanner, its wireless dongle, or both
+are picked up without changing settings. New devices are found while the
+service is running. A dongle can enumerate under a completely different name
+from the wired connection, even when both report the same USB vendor and product
+ID; automatic discovery does not depend on either.
 
-Scans then appear on every open `/scan` page within about a second. If you run a
-browser on the Pi itself, the scanner still types into it as well; both paths
-land on the same API.
+Automatic mode accepts fast, Enter-terminated bursts of at least three
+characters, just like scanning into a browser. Keyboard typing at human speed is
+ignored, so another USB keyboard on the Pi does not submit searches or other
+input as scans. Scans appear on every open `/scan` page within about a second.
+If you run a browser on the Pi itself, the scanner still types into it as well;
+both paths land on the same API.
+
+To check discovery, look for these lines:
+
+```bash
+sudo journalctl -u spoolodex -n 30 --no-pager | grep -i scanner
+```
+
+After installation there should be `scanner auto-discovery watching`, followed
+by `added keyboard device` and `opened keyboard device` when a scanner is
+attached. Unplugging and reconnecting one logs that it closed and then reopened.
+
+An old `scanner_device` line in `/srv/spoolodex/data/config.toml` takes priority
+and limits the bridge to that one device. Remove it and restart the service if
+you want automatic discovery. To pin a particular scanner deliberately, set
+`scanner_device` to its full `/dev/input/by-id` path or a unique fragment of
+that name; `SCANNER_DEVICE` in the environment does the same.
 
 ## Printing labels
 
