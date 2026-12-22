@@ -36,18 +36,21 @@ image or publish a release.
 
 ## Make the container image public
 
-A public source repository does **not** automatically make its GHCR package
-public. After the first tagged release has pushed the image:
+Repository visibility and GHCR package visibility are separate settings. After
+the first tagged release has pushed the image, verify it can be pulled without
+authentication:
+
+```bash
+docker pull ghcr.io/crazyoldwizard/spoolodex:latest
+```
+
+If that asks for authentication, make the package public:
 
 1. Open the `spoolodex` package from the repository's Packages sidebar (or your
    GitHub Packages page).
 2. Open **Package settings → Danger Zone → Change visibility**, choose
    **Public**, and confirm.
-3. Verify in a clean, logged-out terminal:
-
-   ```bash
-   docker pull ghcr.io/crazyoldwizard/spoolodex:latest
-   ```
+3. Try the pull command again from a clean, logged-out terminal.
 
 Docker Hub is optional; the project's image lives on GHCR. If you later mirror
 it to Docker Hub, update [docker-compose.yml](../docker-compose.yml) and the
