@@ -182,6 +182,9 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- **Tagged releases no longer try to attach the Buildx cache.** The publish job
+  now downloads only `spoolodex-*` artifacts, so the image builder's internal
+  cache artifact cannot block creating the GitHub Release.
 - **The ask box gave up before it searched.** A question whose slots matched
   nothing answered "I couldn't find any spool" even when a plain search of the
   same words would have found one — the fallback ran in the browser and changed
