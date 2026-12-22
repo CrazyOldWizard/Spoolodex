@@ -5,19 +5,23 @@ deliberately small: **scan a spool, scan a bin — done.** Everything else exist
 to reduce the friction of getting a spool into the database or finding one you
 own.
 
+> **LAN-only, no authentication.** Anyone who can reach the port can read and
+> change every record. Do not expose Spoolodex directly to the internet; keep it
+> on a trusted network or behind an authenticated tunnel. See the
+> [security model](./SECURITY.md).
+
 See [PLAN.md](./PLAN.md) for the full design and milestone breakdown.
 
 - [Installing on a Raspberry Pi](./docs/INSTALL-PI.md)
-- [Contributing](./CONTRIBUTING.md) · [Security model](./SECURITY.md) · [Changelog](./CHANGELOG.md)
-- [Before making this repository public](./docs/GOING-PUBLIC.md)
+- [Contributing](./CONTRIBUTING.md) · [Security model](./SECURITY.md) · [Releasing](./docs/RELEASING.md) · [Changelog](./CHANGELOG.md)
 
 ## Status
 
 **Milestone 6 — v1.** Feature-complete for the scope in [PLAN.md](./PLAN.md). It
 packages for a Raspberry Pi as a static arm64 binary in a systemd service, or as
-a multi-arch Docker image, and ships prebuilt binaries for Linux, Windows and
-macOS. See [CHANGELOG.md](./CHANGELOG.md) for what is done and what is still
-unverified.
+a multi-arch Docker image. The release workflow publishes the image to GHCR and
+ships prebuilt binaries for Linux, Windows and macOS. See
+[CHANGELOG.md](./CHANGELOG.md) for what is done and what is still unverified.
 
 ### Pages
 
@@ -222,7 +226,7 @@ Then open <http://localhost:8080/> — it redirects to `/scan`. The database is
 created at `./data/spoolodex.db` along with `-wal`/`-shm` files.
 
 ```bash
-cargo test          # 87 tests: CRUD, scan, pages, lookups, images, search, voice
+cargo test          # unit and integration tests: CRUD, scan, pages, lookups, images, search, voice
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 ```
@@ -339,12 +343,13 @@ Postgres, and no compiling on the device — build on a desktop or in CI.
 
 ## Prebuilt binaries
 
-Every release attaches builds for all five platforms:
+Every tagged release attaches builds for all six targets:
 
 | Artifact | Runs on |
 |---|---|
 | `spoolodex-<v>-x86_64-unknown-linux-musl.tar.gz` | Any Linux x86-64, statically linked |
 | `spoolodex-<v>-aarch64-unknown-linux-musl.tar.gz` | Pi 3/4/5, Zero 2 W, other arm64 Linux |
+| `spoolodex-<v>-armv7-unknown-linux-musleabihf.tar.gz` | Pi 2 and other armv7 Linux |
 | `spoolodex-<v>-x86_64-pc-windows-msvc.zip` | Windows 10/11 x64 |
 | `spoolodex-<v>-aarch64-apple-darwin.tar.gz` | Apple Silicon Macs |
 | `spoolodex-<v>-x86_64-apple-darwin.tar.gz` | Intel Macs |
@@ -397,7 +402,10 @@ For armv7 (Pi 2), substitute `armv7-unknown-linux-musleabihf`.
 
 Docker `buildx` covers multi-arch once Docker is available: CI builds the image
 on every push and runs it, and the release workflow publishes
-`linux/amd64` + `linux/arm64` to GHCR on a `v*` tag.
+`linux/amd64` + `linux/arm64` to GHCR on a `v*` tag. See
+[docs/RELEASING.md](./docs/RELEASING.md) for tagging a release and making the
+GHCR package public.
+
 ## Layout
 
 ```
@@ -427,7 +435,7 @@ migrations/    numbered sqlx migrations
 tests/         integration tests
 deploy/        systemd unit and installer
 scripts/       package.ps1 (build release artifacts)
-docs/          Pi install guide
+docs/          Pi install and release guides
 plugins.example/ documented phase-2 webhook contract
 ```
 

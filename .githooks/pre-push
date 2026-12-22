@@ -4,10 +4,8 @@
 #
 #   git config core.hooksPath .githooks
 #
-# Why a hook: on GitHub Free, branch protection is unavailable on private
-# repositories, so CI can only flag a problem, not block a merge. If you push
-# straight to main, a hook is the only thing that stops the push before it
-# happens.
+# Why a hook: CI reports a migration edit only after the push lands. If you push
+# straight to main, this stops the migration edit before it happens.
 #
 # It is opt-in because a hook that refuses pushes is rude if you did not ask
 # for it.

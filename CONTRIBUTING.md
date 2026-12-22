@@ -126,10 +126,9 @@ in a new migration and rebuild the index there.
 
 ### Optional: block it locally
 
-On GitHub Free, branch protection is not available on private repositories, so
-CI can only *flag* a migration edit — it cannot stop a merge, and it never sees
-a direct push to `main` until after the fact. If you push straight to `main`, a
-pre-push hook is the only thing that stops it beforehand:
+The pre-push hook catches a migration edit before it leaves your machine. It is
+opt-in and complements the CI guard; on a public repository, maintainers can
+also make the migration check required through branch protection.
 
 ```bash
 git config core.hooksPath .githooks
@@ -139,9 +138,6 @@ That enables [.githooks/pre-push](./.githooks/pre-push), which refuses a push
 that modifies, deletes or renames an existing migration. It is opt-in per
 clone — a fresh clone or a second machine needs the command again — and a false
 alarm can be bypassed with `git push --no-verify`.
-
-See [docs/GOING-PUBLIC.md](./docs/GOING-PUBLIC.md) for enabling real branch
-protection once the repository is public.
 
 ## Adding a vision provider
 

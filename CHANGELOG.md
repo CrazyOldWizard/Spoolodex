@@ -146,6 +146,14 @@ All notable changes are recorded here. The format follows
   colour swatches with an exact-picker escape hatch, and a place to record a
   brand of your own.
 
+### Security
+
+- **Public-release hardening.** The README and Pi guide now put the LAN-only,
+  no-authentication warning up front, and SECURITY.md directs reports to
+  GitHub's private vulnerability reporting. The workflows pin Actions to commit
+  SHAs with least-privilege token permissions, use the maintained Zig setup
+  action, and are watched by Dependabot.
+
 ### Changed
 
 - **Static assets are revalidated, not kept for an hour.** The JS, CSS and label

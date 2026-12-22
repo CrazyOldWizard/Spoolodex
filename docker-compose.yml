@@ -5,6 +5,8 @@ services:
     # build: .
     container_name: spoolodex
     restart: unless-stopped
+    # Published on every host interface. Spoolodex has no authentication, so
+    # keep this on a trusted LAN and never expose it directly to the internet.
     ports:
       - "8080:8080"
     volumes:

@@ -1,5 +1,10 @@
 # Installing Spoolodex on a Raspberry Pi
 
+> **LAN-only, no authentication.** Anyone who can reach port 8080 can read and
+> change every record. Do not expose it directly to the internet; keep it on a
+> trusted network or behind an authenticated tunnel. See
+> [SECURITY.md](../SECURITY.md).
+
 Two ways to run it. Pick one:
 
 | | Best for | Needs |
@@ -40,8 +45,9 @@ Cross-compiling from Windows (or Linux/WSL):
 .\scripts\package.ps1 -Target all           # arm64, armv7, amd64, plus a Windows zip
 ```
 
-Or grab the prebuilt archive from the GitHub release, which also includes
-macOS builds.
+Or, once a release has been published, grab a prebuilt archive from the
+[releases page](https://github.com/CrazyOldWizard/Spoolodex/releases), which
+also includes macOS builds.
 
 First run only, install the toolchain:
 
@@ -98,13 +104,18 @@ curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER    # log out and back in
 ```
 
-Then either pull the published image:
+Then either pull the published image (available once a version has been
+tagged):
 
 ```bash
 mkdir -p ~/spoolodex && cd ~/spoolodex
 curl -O https://raw.githubusercontent.com/CrazyOldWizard/Spoolodex/main/docker-compose.yml
 docker compose up -d
 ```
+
+The image is published to GitHub Container Registry (GHCR), not Docker Hub.
+See [RELEASING.md](./RELEASING.md) for how tagged releases publish it and how to
+make the package public.
 
 …or build it on the Pi (slow — this compiles Rust on the Pi, expect 30+ minutes):
 

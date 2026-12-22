@@ -54,11 +54,14 @@ the phone camera or Web NFC over plain HTTP on a LAN address — see
 
 ## Reporting a problem
 
-Open a GitHub issue. If it is sensitive, say so in the issue without the
-details and a contact route will be arranged.
+Use GitHub's private vulnerability reporting:
+<https://github.com/CrazyOldWizard/Spoolodex/security/advisories/new>.
+If that is unavailable, open an issue asking for a private contact route;
+please do not include vulnerability details in a public issue.
 
 ## Dependencies
 
+Dependabot is configured for Cargo, Docker and GitHub Actions updates.
 `cargo deny` is not wired into CI yet. Third-party code is limited to the crates
 in `Cargo.toml`; the one vendored asset is `@zxing/browser` (MIT, see
 `static/vendor/ZXING-LICENSE.txt`).

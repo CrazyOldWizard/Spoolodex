@@ -5,4 +5,9 @@
 *.db-wal
 *.db-shm
 *.pem
+*.key
+*.p12
+*.pfx
 .env
+.env.*
+!.env.example
