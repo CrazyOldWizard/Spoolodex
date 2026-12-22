@@ -15,7 +15,7 @@ axum-server = { version = "0.9.2", features = ["tls-rustls"] }
 base64 = "0.23.1"
 barcoders = { version = "2", default-features = false }
 image = { version = "0.25.6", default-features = false, features = ["jpeg", "png"] }
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 reqwest = { version = "0.12", default-features = false, features = [
   "json",
   "multipart",
