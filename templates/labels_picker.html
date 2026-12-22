@@ -15,6 +15,70 @@
   </p>
 
   <form method="get" action="/labels" id="label-picker">
+    <fieldset class="print-options">
+      <legend>Code format</legend>
+      <div class="print-options-grid">
+        <label class="print-option">
+          <input type="radio" name="format" value="barcode" {% if !format_qr %}checked{% endif %} />
+          <span>
+            <strong>Code 128 barcode</strong>
+            <small>For USB laser scanners.</small>
+          </span>
+        </label>
+        <label class="print-option">
+          <input type="radio" name="format" value="qr" {% if format_qr %}checked{% endif %} />
+          <span>
+            <strong>QR code</strong>
+            <small>For phone cameras, including the in-app scanner.</small>
+          </span>
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="print-options">
+      <legend>Page layout</legend>
+      <div class="print-options-grid">
+        <label class="print-option">
+          <input type="radio" name="layout" value="sheet" {% if !layout_cards %}checked{% endif %} />
+          <span>
+            <strong>30-up sticker sheet</strong>
+            <small>2.625 × 1 in labels on standard address-label stock.</small>
+          </span>
+        </label>
+        <label class="print-option">
+          <input type="radio" name="layout" value="cards" {% if layout_cards %}checked{% endif %} />
+          <span>
+            <strong>Large cards on plain paper</strong>
+            <small>Six 3 in squares per page, with dashed cut guides.</small>
+          </span>
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="print-options">
+      <legend>Paper for large cards</legend>
+      <div class="print-options-grid">
+        <label class="print-option">
+          <input type="radio" name="paper" value="letter" {% if !paper_a4 %}checked{% endif %} />
+          <span>
+            <strong>Letter</strong>
+            <small>8.5 × 11 in.</small>
+          </span>
+        </label>
+        <label class="print-option">
+          <input type="radio" name="paper" value="a4" {% if paper_a4 %}checked{% endif %} />
+          <span>
+            <strong>A4</strong>
+            <small>210 × 297 mm.</small>
+          </span>
+        </label>
+      </div>
+      <p class="muted small">
+        Paper size only changes the large-card layout. Cut out ordinary paper cards
+        and tape or laminate them.
+      </p>
+    </fieldset>
+
     <p class="inline-form">
       <button type="button" data-select="label">All labels</button>
       <button type="button" data-select="info">All info labels</button>
@@ -89,9 +153,9 @@
 
     <p class="inline-form">
       <button type="submit">Print selected labels</button>
-      <a class="button secondary" href="/labels?kind=spool">All spool labels</a>
-      <a class="button secondary" href="/labels?kind=bin">All bin labels</a>
-      <a class="button secondary" href="/labels?kind=printer">All printer labels</a>
+      <a class="button secondary" href="/labels?kind=spool{{ query_suffix }}">All spool labels</a>
+      <a class="button secondary" href="/labels?kind=bin{{ query_suffix }}">All bin labels</a>
+      <a class="button secondary" href="/labels?kind=printer{{ query_suffix }}">All printer labels</a>
       <a class="button secondary" href="/spools">Back to spools</a>
     </p>
   </form>

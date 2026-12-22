@@ -1,31 +1,46 @@
 {% extends "base.html" %}
 
 {% block title %}Labels · Spoolodex{% endblock %}
+{% block head %}
+<style>
+  @page {
+    size: {% if is_a4_cards %}210mm 297mm{% else %}8.5in 11in{% endif %};
+    margin: 0;
+  }
+</style>
+{% endblock %}
 
 {% block content %}
-<section class="labels-page">
+<section class="labels-page layout-{{ layout }} format-{{ format }} paper-{{ paper }}">
   <div class="no-print">
-    <h1>{{ caption }} labels <span class="count">{{ total }}</span></h1>
+    <h1>{{ caption }} {{ units }} <span class="count">{{ total }}</span></h1>
     <p class="muted small">
-      {{ total }} label{% if total != 1 %}s{% endif %} on
+      {{ total }} {{ units }} on
       {{ sheets.len() }} sheet{% if sheets.len() != 1 %}s{% endif %}.
+      {% if is_cards %}
+      Print at <strong>100% / actual size</strong> on plain {{ paper_name }} paper.
+      Cut along the dashed lines and tape or laminate each card. Turn off headers
+      and footers.
+      {% else %}
       Print at <strong>100% / actual size</strong> — "fit to page" will shift
       every label off its die cut. Turn off headers and footers.
+      {% endif %}
       {% if skipped > 0 %}
-      <br />{{ skipped }} already-used label{% if skipped != 1 %}s{% endif %}
-      left blank at the start.
+      <br />{{ skipped }} already-used {{ units }} left blank at the start.
       {% endif %}
     </p>
     {% if capped %}
     <p class="notice no-print">
-      Only the first {{ total }} labels fit in one run. Print these, then pick
+      Only the first {{ total }} {{ units }} fit in one run. Print these, then pick
       the rest.
     </p>
     {% endif %}
     <p class="inline-form">
       <button type="button" onclick="window.print()">Print</button>
       <a class="button secondary" href="{{ change_href }}">Change selection</a>
-      <a class="button secondary" href="/labels?kind={{ kind }}&amp;start=1&amp;count=30">Print blank {{ kind }} sheet</a>
+      <a class="button secondary" href="{{ blank_href }}">
+        {% if is_cards %}Print blank {{ kind }} cards{% else %}Print blank {{ kind }} sheet{% endif %}
+      </a>
       <a class="button secondary" href="/spools">Back to spools</a>
     </p>
 
@@ -34,8 +49,8 @@
       <input type="hidden" name="{{ field.name }}" value="{{ field.value }}" />
       {% endfor %}
       <label class="muted small">
-        Labels already used on this sheet
-        <input name="skip" type="number" min="0" max="29" value="{{ skipped }}" />
+        {% if is_cards %}Cards{% else %}Labels{% endif %} already used on this sheet
+        <input name="skip" type="number" min="0" max="{{ max_skip }}" value="{{ skipped }}" />
       </label>
       <button type="submit" class="secondary">Reapply</button>
     </form>
@@ -52,10 +67,30 @@
   <div class="sheet">
     {% for label in sheet %}
     <div class="label" style="left: {{ label.left }}pt; top: {{ label.top }}pt">
-      {% if label.code.is_empty() %}
+      {% if !label.code.is_empty() %}
+      {% if is_cards %}
+      <div class="card-caption">{{ label.caption }}</div>
+      {% if is_qr %}
+      <img class="card-qr" src="/qr/{{ label.code }}" alt="QR code for {{ label.code }}" />
       {% else %}
-      {% if label.art.is_empty() %}
+      <img class="card-barcode" src="/barcode/{{ label.code }}?height=72&amp;text=0" alt="Code 128 barcode for {{ label.code }}" />
+      {% endif %}
+      {% if !label.title.is_empty() %}
+      <div class="card-title">{{ label.title }}</div>
+      {% endif %}
+      <div class="card-code">{{ label.code }}</div>
       {% else %}
+      {% if is_qr %}
+      <img class="label-qr" src="/qr/{{ label.code }}" alt="QR code for {{ label.code }}" />
+      <div class="label-copy">
+        {% if !label.title.is_empty() %}
+        <div class="label-title">{{ label.title }}</div>
+        {% endif %}
+        <div class="label-caption">{{ label.caption }}</div>
+        <div class="label-code">{{ label.code }}</div>
+      </div>
+      {% else %}
+      {% if !label.art.is_empty() %}
       <img class="label-art" src="{{ label.art }}" alt="" />
       {% endif %}
       <div class="label-body">
@@ -63,6 +98,8 @@
         <div class="label-caption">{{ label.caption }}</div>
         <div class="label-code">{{ label.code }}</div>
       </div>
+      {% endif %}
+      {% endif %}
       {% endif %}
     </div>
     {% endfor %}

@@ -291,3 +291,10 @@ turn off browser headers and footers.
 
 Add `&start=1&count=30` to print a blank numbered range before the spools exist,
 so a sheet can be applied as spools are created.
+
+The print picker can switch the 30-up sheet from barcodes to QR codes, or choose
+**large cards on plain paper** instead of buying sticker stock. That layout fits
+six 3in squares on a Letter or A4 page, shows each record's name and code, and
+draws dashed cut guides. Large cards default to QR; select the barcode format if
+a USB laser scanner needs to read them. Print at **100% / actual size**, cut
+along the guides, and tape or laminate the cards.

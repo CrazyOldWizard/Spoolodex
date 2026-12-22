@@ -756,6 +756,19 @@ const LABEL_MARGIN_Y_PT: f64 = 36.0; // 0.5in
 const LABELS_PER_SHEET: usize = LABEL_COLUMNS * LABEL_ROWS;
 const MAX_LABELS: usize = 300;
 
+/// Large cut-out cards print on ordinary paper instead of die-cut sticker stock:
+/// two columns by three rows of 3in squares, with a quarter-inch gutter.
+const CARD_COLUMNS: usize = 2;
+const CARD_ROWS: usize = 3;
+const CARD_WIDTH_PT: f64 = 216.0; // 3in
+const CARD_HEIGHT_PT: f64 = 216.0; // 3in
+const CARD_GAP_PT: f64 = 18.0; // 0.25in
+const CARDS_PER_SHEET: usize = CARD_COLUMNS * CARD_ROWS;
+const LETTER_WIDTH_PT: f64 = 612.0; // 8.5in
+const LETTER_HEIGHT_PT: f64 = 792.0; // 11in
+const A4_WIDTH_PT: f64 = 595.276; // 210mm
+const A4_HEIGHT_PT: f64 = 841.89; // 297mm
+
 #[derive(Debug, Deserialize)]
 pub struct LabelParams {
     /// `spool`, a location kind (`bin`, `shelf`, …), or `all`.
@@ -777,11 +790,174 @@ pub struct LabelParams {
     /// Labels already used off the sheet, left blank at the front of the next run.
     #[serde(default)]
     skip: Option<usize>,
+    /// `barcode` (the default) or `qr`.
+    #[serde(default)]
+    format: Option<String>,
+    /// `sheet` for the 30-up sticker stock, `cards` for large cut-out cards.
+    #[serde(default)]
+    layout: Option<String>,
+    /// Paper size for large cards: `letter` (the default) or `a4`.
+    #[serde(default)]
+    paper: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LabelFormat {
+    Barcode,
+    Qr,
+}
+
+impl LabelFormat {
+    fn parse(raw: Option<&str>) -> Option<Self> {
+        match raw?.trim().to_ascii_lowercase().as_str() {
+            "barcode" | "bar" | "code128" => Some(Self::Barcode),
+            "qr" | "qrcode" | "qr-code" => Some(Self::Qr),
+            _ => None,
+        }
+    }
+
+    fn default_for(layout: LabelLayout) -> Self {
+        match layout {
+            LabelLayout::Sheet => Self::Barcode,
+            LabelLayout::Cards => Self::Qr,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Barcode => "barcode",
+            Self::Qr => "qr",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LabelLayout {
+    Sheet,
+    Cards,
+}
+
+impl LabelLayout {
+    fn parse(raw: Option<&str>) -> Option<Self> {
+        match raw?.trim().to_ascii_lowercase().as_str() {
+            "sheet" | "sheets" | "stickers" | "labels" => Some(Self::Sheet),
+            "cards" | "card" | "plain" => Some(Self::Cards),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Sheet => "sheet",
+            Self::Cards => "cards",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PaperSize {
+    Letter,
+    A4,
+}
+
+impl PaperSize {
+    fn parse(raw: Option<&str>) -> Option<Self> {
+        match raw?.trim().to_ascii_lowercase().as_str() {
+            "letter" => Some(Self::Letter),
+            "a4" => Some(Self::A4),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Letter => "letter",
+            Self::A4 => "a4",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Letter => "Letter",
+            Self::A4 => "A4",
+        }
+    }
+
+    fn dimensions(self) -> (f64, f64) {
+        match self {
+            Self::Letter => (LETTER_WIDTH_PT, LETTER_HEIGHT_PT),
+            Self::A4 => (A4_WIDTH_PT, A4_HEIGHT_PT),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LabelOptions {
+    format: LabelFormat,
+    layout: LabelLayout,
+    paper: PaperSize,
+}
+
+impl LabelOptions {
+    fn from_params(params: &LabelParams) -> Self {
+        let layout = LabelLayout::parse(params.layout.as_deref()).unwrap_or(LabelLayout::Sheet);
+        let format = LabelFormat::parse(params.format.as_deref())
+            .unwrap_or_else(|| LabelFormat::default_for(layout));
+        let paper = PaperSize::parse(params.paper.as_deref()).unwrap_or(PaperSize::Letter);
+
+        Self {
+            format,
+            layout,
+            paper,
+        }
+    }
+
+    fn per_sheet(self) -> usize {
+        match self.layout {
+            LabelLayout::Sheet => LABELS_PER_SHEET,
+            LabelLayout::Cards => CARDS_PER_SHEET,
+        }
+    }
+
+    fn uses_names(self) -> bool {
+        self.layout == LabelLayout::Cards || self.format == LabelFormat::Qr
+    }
+
+    /// Only choices that differ from the defaults belong in a link. That keeps
+    /// existing barcode-sheet URLs unchanged.
+    fn query_pairs(self) -> Vec<(&'static str, &'static str)> {
+        let mut pairs = Vec::new();
+        match self.layout {
+            LabelLayout::Sheet => {
+                if self.format == LabelFormat::Qr {
+                    pairs.push(("format", "qr"));
+                }
+            }
+            LabelLayout::Cards => {
+                pairs.push(("layout", "cards"));
+                if self.format == LabelFormat::Barcode {
+                    pairs.push(("format", "barcode"));
+                }
+                if self.paper == PaperSize::A4 {
+                    pairs.push(("paper", "a4"));
+                }
+            }
+        }
+        pairs
+    }
+
+    fn query_suffix(self) -> String {
+        self.query_pairs()
+            .into_iter()
+            .map(|(name, value)| format!("&{name}={value}"))
+            .collect()
+    }
 }
 
 pub struct LabelCell {
     pub code: String,
     pub caption: String,
+    pub title: String,
     pub art: String,
     pub left: f64,
     pub top: f64,
@@ -808,6 +984,18 @@ struct LabelsPage {
     change_href: String,
     /// Enough of the request to rebuild the same sheet with a different `skip`.
     reprint_fields: Vec<SheetField>,
+    /// `sheet` or `cards`, `barcode` or `qr`, and `letter` or `a4`.
+    layout: &'static str,
+    format: &'static str,
+    paper: &'static str,
+    is_cards: bool,
+    is_qr: bool,
+    is_a4_cards: bool,
+    paper_name: &'static str,
+    /// "labels" on sticker stock, "cards" on plain paper.
+    units: &'static str,
+    max_skip: usize,
+    blank_href: String,
 }
 
 /// One code to print, with the words and artwork that go on it.
@@ -815,6 +1003,7 @@ struct LabelSpec {
     code: String,
     caption: &'static str,
     art: &'static str,
+    title: String,
 }
 
 async fn labels(
@@ -822,9 +1011,11 @@ async fn labels(
     Query(params): Query<LabelParams>,
     RawQuery(raw): RawQuery,
 ) -> AppResult<Html<String>> {
+    let options = LabelOptions::from_params(&params);
+
     if wants_retired(params.pick.as_deref()) {
         return Ok(Html(
-            label_picker(&state, params.codes.as_deref())
+            label_picker(&state, params.codes.as_deref(), options)
                 .await?
                 .render()?,
         ));
@@ -832,7 +1023,15 @@ async fn labels(
 
     let picked = picked_codes(&params, raw.as_deref());
     if !picked.is_empty() {
-        let specs: Vec<LabelSpec> = picked.into_iter().map(label_spec).collect();
+        let titles = if options.uses_names() {
+            label_titles(&state.pool).await?
+        } else {
+            HashMap::new()
+        };
+        let specs: Vec<LabelSpec> = picked
+            .into_iter()
+            .map(|code| label_spec(code, &titles))
+            .collect();
         let caption = common_caption(&specs);
         // The blank-sheet shortcut follows the first code's series.
         let kind = specs
@@ -840,7 +1039,7 @@ async fn labels(
             .map(|spec| code_kind(&spec.code))
             .unwrap_or("spool")
             .to_string();
-        return render_sheet(specs, caption, kind, params.skip, None, None);
+        return render_sheet(specs, caption, kind, params.skip, None, None, options);
     }
 
     let kind = match params
@@ -855,7 +1054,7 @@ async fn labels(
         // Nothing to print and nothing named: show what there is to pick.
         None => {
             return Ok(Html(
-                label_picker(&state, params.codes.as_deref())
+                label_picker(&state, params.codes.as_deref(), options)
                     .await?
                     .render()?,
             ))
@@ -863,7 +1062,7 @@ async fn labels(
     };
     let count = params
         .count
-        .unwrap_or(LABELS_PER_SHEET)
+        .unwrap_or(options.per_sheet())
         .clamp(1, MAX_LABELS);
 
     let (prefix, caption) = label_series(&kind);
@@ -894,9 +1093,19 @@ async fn labels(
         }
     };
 
+    let titles = if options.uses_names() && !codes.is_empty() {
+        label_titles(&state.pool).await?
+    } else {
+        HashMap::new()
+    };
     let specs = codes
         .into_iter()
-        .map(|code| LabelSpec { code, caption, art })
+        .map(|code| LabelSpec {
+            title: label_title(&titles, &code),
+            code,
+            caption,
+            art,
+        })
         .collect();
 
     render_sheet(
@@ -906,13 +1115,14 @@ async fn labels(
         params.skip,
         params.start,
         params.count,
+        options,
     )
 }
 
-/// Lay the codes out on as many 30-up sheets as they need.
+/// Lay the codes out on as many sheets (or plain-paper card pages) as they need.
 ///
-/// `skip` leaves that many die cuts empty at the front, so a part-used sheet
-/// can be fed through again and printing resumes where the paper left off.
+/// `skip` leaves that many slots empty at the front, so a part-used sheet can
+/// be fed through again and printing resumes where the paper left off.
 fn render_sheet(
     mut specs: Vec<LabelSpec>,
     caption: String,
@@ -920,11 +1130,17 @@ fn render_sheet(
     skip: Option<usize>,
     start: Option<u32>,
     count: Option<usize>,
+    options: LabelOptions,
 ) -> AppResult<Html<String>> {
     let wanted = specs.len();
     specs.truncate(MAX_LABELS);
     let total = specs.len();
-    let skipped = skip.unwrap_or(0).min(LABELS_PER_SHEET.saturating_sub(1));
+    let per_sheet = options.per_sheet();
+    let columns = match options.layout {
+        LabelLayout::Sheet => LABEL_COLUMNS,
+        LabelLayout::Cards => CARD_COLUMNS,
+    };
+    let skipped = skip.unwrap_or(0).min(per_sheet.saturating_sub(1));
     let mut sheets: Vec<Vec<LabelCell>> = Vec::new();
 
     let slots = (0..skipped)
@@ -932,17 +1148,23 @@ fn render_sheet(
         .chain(specs.into_iter().map(Some));
 
     for (index, spec) in slots.enumerate() {
-        let slot = index % LABELS_PER_SHEET;
+        let slot = index % per_sheet;
         if slot == 0 {
-            sheets.push(Vec::with_capacity(LABELS_PER_SHEET));
+            sheets.push(Vec::with_capacity(per_sheet));
         }
-        let column = slot % LABEL_COLUMNS;
-        let row = slot / LABEL_COLUMNS;
+        let column = slot % columns;
+        let row = slot / columns;
 
-        let (code, caption, art) = match spec {
-            Some(spec) => (spec.code, spec.caption.to_string(), spec.art.to_string()),
-            None => (String::new(), String::new(), String::new()),
+        let (code, caption, art, title) = match spec {
+            Some(spec) => (
+                spec.code,
+                spec.caption.to_string(),
+                spec.art.to_string(),
+                spec.title,
+            ),
+            None => (String::new(), String::new(), String::new(), String::new()),
         };
+        let (left, top) = label_position(options, column, row);
 
         sheets
             .last_mut()
@@ -950,9 +1172,10 @@ fn render_sheet(
             .push(LabelCell {
                 code,
                 caption,
+                title,
                 art,
-                left: LABEL_MARGIN_X_PT + column as f64 * (LABEL_WIDTH_PT + LABEL_GAP_X_PT),
-                top: LABEL_MARGIN_Y_PT + row as f64 * LABEL_HEIGHT_PT,
+                left,
+                top,
             });
     }
 
@@ -963,14 +1186,19 @@ fn render_sheet(
         .filter(|code| !code.is_empty())
         .collect();
 
+    let query_suffix = options.query_suffix();
     let change_href = if codes.is_empty() {
-        format!("/labels?pick=1&kind={}", urlencode(&kind))
+        format!("/labels?pick=1&kind={}{}", urlencode(&kind), query_suffix)
     } else {
-        format!("/labels?pick=1&codes={}", urlencode(&codes.join(",")))
+        format!(
+            "/labels?pick=1&codes={}{}",
+            urlencode(&codes.join(",")),
+            query_suffix
+        )
     };
 
     // The reprint form repeats the same request with a different `skip`.
-    let reprint_fields = if codes.is_empty() {
+    let mut reprint_fields = if codes.is_empty() {
         let mut fields = vec![SheetField {
             name: "kind",
             value: kind.clone(),
@@ -997,6 +1225,28 @@ fn render_sheet(
             })
             .collect()
     };
+    reprint_fields.extend(
+        options
+            .query_pairs()
+            .into_iter()
+            .map(|(name, value)| SheetField {
+                name,
+                value: value.to_string(),
+            }),
+    );
+
+    let blank_href = format!(
+        "/labels?kind={}&start=1&count={}{}",
+        urlencode(&kind),
+        per_sheet,
+        query_suffix
+    );
+
+    let effective_paper = if options.layout == LabelLayout::Cards {
+        options.paper
+    } else {
+        PaperSize::Letter
+    };
 
     Ok(Html(
         LabelsPage {
@@ -1008,9 +1258,51 @@ fn render_sheet(
             skipped,
             change_href,
             reprint_fields,
+            layout: options.layout.as_str(),
+            format: options.format.as_str(),
+            paper: effective_paper.as_str(),
+            is_cards: options.layout == LabelLayout::Cards,
+            is_qr: options.format == LabelFormat::Qr,
+            is_a4_cards: options.layout == LabelLayout::Cards && effective_paper == PaperSize::A4,
+            paper_name: effective_paper.name(),
+            units: if options.layout == LabelLayout::Cards {
+                "cards"
+            } else {
+                "labels"
+            },
+            max_skip: per_sheet.saturating_sub(1),
+            blank_href,
         }
         .render()?,
     ))
+}
+
+fn label_position(options: LabelOptions, column: usize, row: usize) -> (f64, f64) {
+    let (left, top) = match options.layout {
+        LabelLayout::Sheet => (
+            LABEL_MARGIN_X_PT + column as f64 * (LABEL_WIDTH_PT + LABEL_GAP_X_PT),
+            LABEL_MARGIN_Y_PT + row as f64 * LABEL_HEIGHT_PT,
+        ),
+        LabelLayout::Cards => {
+            let (paper_width, paper_height) = options.paper.dimensions();
+            let grid_width = CARD_COLUMNS as f64 * CARD_WIDTH_PT
+                + (CARD_COLUMNS.saturating_sub(1)) as f64 * CARD_GAP_PT;
+            let grid_height = CARD_ROWS as f64 * CARD_HEIGHT_PT
+                + (CARD_ROWS.saturating_sub(1)) as f64 * CARD_GAP_PT;
+            let margin_x = (paper_width - grid_width) / 2.0;
+            let margin_y = (paper_height - grid_height) / 2.0;
+            (
+                margin_x + column as f64 * (CARD_WIDTH_PT + CARD_GAP_PT),
+                margin_y + row as f64 * (CARD_HEIGHT_PT + CARD_GAP_PT),
+            )
+        }
+    };
+
+    (round_pt(left), round_pt(top))
+}
+
+fn round_pt(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
 }
 
 /// Codes named by the request, in the order they were asked for.
@@ -1091,7 +1383,7 @@ fn label_art(kind: &str) -> &'static str {
 ///
 /// A record's own code prints its series caption; an info payload prints the
 /// question it answers instead, since that is what scanning it does.
-fn label_spec(code: String) -> LabelSpec {
+fn label_spec(code: String, titles: &HashMap<String, String>) -> LabelSpec {
     let kind = code_kind(&code);
     let caption = if crate::scan_code::info_target(&code).is_some() {
         info_caption(kind)
@@ -1100,10 +1392,42 @@ fn label_spec(code: String) -> LabelSpec {
     };
 
     LabelSpec {
+        title: label_title(titles, &code),
         code,
         caption,
         art: label_art(kind),
     }
+}
+
+/// Names for the larger QR/card labels. Loaded once per sheet rather than per
+/// code; a spool wins a custom-code collision because scanning checks it first.
+async fn label_titles(pool: &sqlx::SqlitePool) -> AppResult<HashMap<String, String>> {
+    let spools = sqlx::query_as::<_, Spool>("SELECT * FROM spools")
+        .fetch_all(pool)
+        .await?;
+    let locations = sqlx::query_as::<_, Location>("SELECT * FROM locations")
+        .fetch_all(pool)
+        .await?;
+
+    let mut titles: HashMap<String, String> = locations
+        .into_iter()
+        .map(|place| (place.short_code.to_ascii_uppercase(), place.name))
+        .collect();
+    titles.extend(
+        spools
+            .into_iter()
+            .map(|spool| (spool.short_code.to_ascii_uppercase(), spool_title(&spool))),
+    );
+    Ok(titles)
+}
+
+fn label_title(titles: &HashMap<String, String>, code: &str) -> String {
+    let bare =
+        crate::scan_code::info_target(code).unwrap_or_else(|| crate::scan_code::normalize(code));
+    titles
+        .get(&bare.trim().to_ascii_uppercase())
+        .cloned()
+        .unwrap_or_default()
 }
 
 fn info_caption(kind: &str) -> &'static str {
@@ -1137,6 +1461,11 @@ fn label_series(kind: &str) -> (&'static str, &'static str) {
 struct LabelPickerPage {
     spools: Vec<PickerRow>,
     locations: Vec<PickerRow>,
+    format_qr: bool,
+    layout_cards: bool,
+    paper_a4: bool,
+    /// Non-default print choices, carried by the "all labels" shortcuts.
+    query_suffix: String,
 }
 
 /// One tickable row: the record's own code and the info payload beside it.
@@ -1157,7 +1486,11 @@ struct PickerRow {
 ///
 /// `preselect` is the comma-separated list the print page came back with, so
 /// "Change selection" does not throw the previous ticks away.
-async fn label_picker(state: &AppState, preselect: Option<&str>) -> AppResult<LabelPickerPage> {
+async fn label_picker(
+    state: &AppState,
+    preselect: Option<&str>,
+    options: LabelOptions,
+) -> AppResult<LabelPickerPage> {
     let ticked: std::collections::HashSet<String> = preselect
         .map(|list| {
             list.split(',')
@@ -1234,7 +1567,14 @@ async fn label_picker(state: &AppState, preselect: Option<&str>) -> AppResult<La
         })
         .collect();
 
-    Ok(LabelPickerPage { spools, locations })
+    Ok(LabelPickerPage {
+        spools,
+        locations,
+        format_qr: options.format == LabelFormat::Qr,
+        layout_cards: options.layout == LabelLayout::Cards,
+        paper_a4: options.paper == PaperSize::A4,
+        query_suffix: options.query_suffix(),
+    })
 }
 
 /// Values of a repeated query parameter, e.g. the picker's one `code` per

@@ -283,6 +283,123 @@ async fn a_printer_label_sheet_has_its_own_artwork() {
 }
 
 #[tokio::test]
+async fn a_qr_label_sheet_uses_the_existing_thirty_up_stock() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+
+    let (status, body, _) = app.get_raw("/labels?kind=spool&format=qr").await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert!(
+        body.contains("class=\"labels-page layout-sheet format-qr paper-letter\""),
+        "QR stays on the die-cut sheet when no larger layout is asked for"
+    );
+    assert_eq!(body.matches("class=\"label\"").count(), 1);
+    assert!(body.contains(&format!("/qr/{spool}")));
+    assert!(
+        !body.contains("/barcode/"),
+        "no barcode image on a QR sheet"
+    );
+    assert!(
+        body.contains("left: 13.5pt; top: 36pt"),
+        "Avery 5160 geometry is unchanged"
+    );
+    assert!(body.contains("Black PLA"), "the record name is shown");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn large_qr_cards_put_six_three_inch_squares_on_a_letter_page() {
+    let app = TestApp::new().await;
+    for _ in 0..7 {
+        app.spool("PLA", "Black").await;
+    }
+
+    let (status, body, _) = app.get_raw("/labels?kind=spool&layout=cards&count=7").await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert!(
+        body.contains("class=\"labels-page layout-cards format-qr paper-letter\""),
+        "cards default to QR"
+    );
+    assert_eq!(
+        body.matches("class=\"sheet\"").count(),
+        2,
+        "a seventh card starts a second page"
+    );
+    assert_eq!(body.matches("class=\"label\"").count(), 7);
+    assert!(body.contains("/qr/SP-0001"));
+    assert!(!body.contains("/barcode/"));
+    assert!(body.contains("Black PLA"));
+
+    // Centered 2 by 3 grid: 1.125in side margins, 0.75in top margin,
+    // 0.25in gutters and 3in cards (216pt + 18pt = 234pt pitch).
+    assert!(body.contains("left: 81pt; top: 54pt"), "first card");
+    assert!(body.contains("left: 315pt; top: 54pt"), "second column");
+    assert!(body.contains("left: 81pt; top: 288pt"), "second row");
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn large_cards_fit_a4_and_keep_qr_as_their_default() {
+    let app = TestApp::new().await;
+    app.spool("PLA", "White").await;
+
+    let (status, body, _) = app
+        .get_raw("/labels?kind=spool&layout=cards&paper=a4")
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert!(body.contains("class=\"labels-page layout-cards format-qr paper-a4\""));
+    assert!(body.contains("size: 210mm 297mm;"), "A4 page box");
+    assert!(
+        body.contains("left: 72.64pt; top: 78.94pt"),
+        "centered A4 grid"
+    );
+    assert!(body.contains("/qr/SP-0001"));
+    assert!(!body.contains("/barcode/"));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_card_sheet_can_still_use_a_barcode_when_asked() {
+    let app = TestApp::new().await;
+    app.spool("PLA", "Black").await;
+
+    let (status, body, _) = app
+        .get_raw("/labels?kind=spool&layout=cards&format=barcode")
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert!(body.contains("class=\"labels-page layout-cards format-barcode paper-letter\""));
+    assert!(body.contains("/barcode/SP-0001?height=72"));
+    assert!(!body.contains("/qr/"));
+    assert!(body.contains("Black PLA"));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_card_info_label_names_the_record_it_reports_on() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PETG", "Blue").await;
+
+    let (status, body, _) = app
+        .get_raw(&format!("/labels?codes=INFO-{spool}&layout=cards"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert!(body.contains("Where is this spool?"), "the info caption");
+    assert!(body.contains("Blue PETG"), "the record's name");
+    assert!(body.contains(&format!("/qr/INFO-{spool}")));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn bundled_assets_are_revalidated_rather_than_kept_for_an_hour() {
     let app = TestApp::new().await;
 
@@ -1306,9 +1423,34 @@ async fn the_label_picker_lists_what_can_be_printed() {
         "every record can be printed as an info label instead"
     );
     assert!(body.contains(&format!("value=\"INFO-{bin}\"")));
+    for option in [
+        "name=\"format\" value=\"qr\"",
+        "name=\"layout\" value=\"cards\"",
+        "name=\"paper\" value=\"a4\"",
+    ] {
+        assert!(body.contains(option), "missing print option {option}");
+    }
+    assert!(
+        body.contains("name=\"layout\" value=\"sheet\" checked"),
+        "the existing barcode sticker sheet stays the default"
+    );
 
     // Nothing is laid out until something is picked.
     assert!(!body.contains("class=\"sheet\""));
+
+    let (status, cards, _) = app.get_raw("/labels?pick=1&layout=cards&paper=a4").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(cards.contains("name=\"layout\" value=\"cards\" checked"));
+    assert!(
+        cards.contains("name=\"format\" value=\"qr\" checked"),
+        "large cards default the picker to QR"
+    );
+    assert!(cards.contains("name=\"paper\" value=\"a4\" checked"));
+    let cards = cards.replace("&#38;", "&").replace("&amp;", "&");
+    assert!(
+        cards.contains("href=\"/labels?kind=spool&layout=cards&paper=a4\""),
+        "the all-spools shortcut keeps the chosen print options"
+    );
 
     app.cleanup().await;
 }
@@ -1380,7 +1522,7 @@ async fn change_selection_comes_back_with_the_same_ticks() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
-        body.matches("checked ").count(),
+        body.matches("checked data-role=").count(),
         2,
         "the two picked boxes come back ticked, and only those"
     );
@@ -1405,6 +1547,71 @@ async fn the_sheet_remembers_its_picks_for_change_selection() {
         body.contains(&format!("href=\"/labels?pick=1&codes={spool}\"")),
         "change selection carries the same codes back"
     );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn large_qr_card_choices_survive_reprint_and_change_selection() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+
+    let (status, body, _) = app
+        .get_raw(&format!("/labels?codes={spool}&layout=cards&paper=a4"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // Askama escapes the ampersand; normalise whatever entity it chose.
+    let body = body.replace("&#38;", "&").replace("&amp;", "&");
+
+    assert!(
+        body.contains(&format!(
+            "href=\"/labels?pick=1&codes={spool}&layout=cards&paper=a4\""
+        )),
+        "change selection keeps the card layout, paper and ticks"
+    );
+    assert!(body.contains("name=\"layout\" value=\"cards\""));
+    assert!(body.contains("name=\"paper\" value=\"a4\""));
+    assert!(
+        body.contains("max=\"5\""),
+        "large cards use six slots rather than thirty"
+    );
+    assert!(
+        body.contains("count=6&layout=cards&paper=a4"),
+        "the blank-card shortcut keeps the layout and paper"
+    );
+    assert!(
+        body.contains("Cut along the dashed lines"),
+        "the print instructions match the plain-paper layout"
+    );
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_part_used_card_sheet_leaves_six_slot_positions_blank() {
+    let app = TestApp::new().await;
+    let spool = app.spool("PLA", "Black").await;
+
+    let (status, body, _) = app
+        .get_raw(&format!("/labels?codes={spool}&layout=cards&skip=4"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert_eq!(
+        body.matches("class=\"label\"").count(),
+        5,
+        "four blank cards plus the real one"
+    );
+    assert_eq!(
+        body.matches("/qr/").count(),
+        1,
+        "only one real code is printed"
+    );
+    assert!(
+        body.contains("left: 81pt; top: 522pt"),
+        "the fifth slot is on the last row"
+    );
+    assert!(body.contains("4 already-used cards"));
 
     app.cleanup().await;
 }

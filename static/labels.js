@@ -11,8 +11,38 @@
 
   var boxes = form.querySelectorAll('input[name="code"]');
   var countEl = document.getElementById("label-count");
+  var layoutInputs = form.querySelectorAll('input[name="layout"]');
+  var formatInputs = form.querySelectorAll('input[name="format"]');
   // The box the next shift+click measures from.
   var anchor = null;
+
+  function radioValue(inputs) {
+    for (var i = 0; i < inputs.length; i++) {
+      if (inputs[i].checked) return inputs[i].value;
+    }
+    return "";
+  }
+
+  function checkRadio(inputs, value) {
+    for (var i = 0; i < inputs.length; i++) {
+      if (inputs[i].value === value) inputs[i].checked = true;
+    }
+  }
+
+  // Sticker sheets default to barcodes and plain-paper cards to QR. Once a
+  // layout is picked, move the format along with it unless it was set by hand.
+  var lastLayout = radioValue(layoutInputs) || "sheet";
+  for (var i = 0; i < layoutInputs.length; i++) {
+    layoutInputs[i].addEventListener("change", function () {
+      var next = radioValue(layoutInputs);
+      var currentFormat = radioValue(formatInputs);
+      var oldDefault = lastLayout === "cards" ? "qr" : "barcode";
+      if (currentFormat === oldDefault) {
+        checkRadio(formatInputs, next === "cards" ? "qr" : "barcode");
+      }
+      lastLayout = next;
+    });
+  }
 
   function refresh() {
     if (!countEl) return;

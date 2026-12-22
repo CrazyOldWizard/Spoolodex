@@ -8,6 +8,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- **Printable QR labels and plain-paper cards.** The label picker now offers QR
+  codes alongside Code 128 barcodes, and a second layout fits six 3in cards on a
+  Letter or A4 page without needing die-cut sticker stock. Large cards default
+  to QR, include the record's name and code, and have dashed cut guides. QR
+  labels on the existing 30-up stock place the square code beside the words;
+  the original 30-up barcode sheet stays the default. Format, layout and paper
+  survive *Change selection*, reprint, and the blank-card shortcut.
 - **Any USB keyboard-wedge barcode scanner works without device setup.**
   `ENABLE_SCANNER=1` now enables automatic discovery as well as opening
   `/dev/input`: the server watches every USB HID keyboard node in

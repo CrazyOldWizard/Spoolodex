@@ -657,6 +657,79 @@ code {
   padding: 0.25rem;
 }
 
+/* ---------- print format and paper choices ---------- */
+
+.print-options {
+  margin: 0 0 0.8rem;
+  padding: 0.7rem 0.85rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.print-options legend {
+  padding: 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.print-options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.55rem;
+}
+
+.print-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.print-option:has(input:checked) {
+  border-color: var(--accent);
+  background: #131c2b;
+}
+
+.print-option input[type="radio"] {
+  appearance: auto;
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  accent-color: var(--accent);
+}
+
+.print-option strong,
+.print-option small {
+  display: block;
+}
+
+.print-option strong {
+  font-size: 0.92rem;
+}
+
+.print-option small {
+  margin-top: 0.12rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.print-options > .muted {
+  margin: 0.55rem 0 0;
+}
+
 /* ---------- label picker ---------- */
 
 .pick-scroll {
@@ -748,6 +821,103 @@ code {
 
 .labels-page .label-code {
   font: 6.5pt/1.15 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+/* QR labels on the 30-up stock: the square code sits beside the words so it can
+ * use the full height of the 1in label. */
+
+.labels-page.layout-sheet.format-qr .label {
+  gap: 0.08in;
+  padding: 2pt 4pt;
+}
+
+.labels-page .label-qr {
+  display: block;
+  flex: none;
+  width: 0.78in;
+  height: 0.78in;
+  background: #fff;
+}
+
+.labels-page .label-copy {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.1;
+  text-align: left;
+}
+
+.labels-page .label-title {
+  display: -webkit-box;
+  margin-bottom: 1pt;
+  overflow: hidden;
+  font: 700 7.5pt/1.15 system-ui, sans-serif;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.labels-page.layout-sheet.format-qr .label-caption {
+  font-weight: 500;
+}
+
+/* Large 3in cards on ordinary paper. The dashed edge is a cut guide, not a
+ * die-cut outline; six cards fit on either Letter or A4 with a centered grid. */
+
+.labels-page.layout-cards .sheet {
+  width: 8.5in;
+  height: 11in;
+}
+
+.labels-page.layout-cards.paper-a4 .sheet {
+  width: 210mm;
+  height: 297mm;
+}
+
+.labels-page.layout-cards .label {
+  width: 3in;
+  height: 3in;
+  padding: 0.18in 0.16in;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.08in;
+  overflow: hidden;
+  border: 1px dashed #9ea5b1;
+  text-align: center;
+}
+
+.labels-page .card-qr {
+  display: block;
+  flex: none;
+  width: 1.6in;
+  height: 1.6in;
+}
+
+.labels-page .card-barcode {
+  display: block;
+  width: 100%;
+  max-width: 2.35in;
+  height: auto;
+  margin: 0.03in 0;
+}
+
+.labels-page .card-caption {
+  color: #475467;
+  font: 700 7pt/1.15 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.labels-page .card-title {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font: 700 11pt/1.2 system-ui, sans-serif;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.labels-page .card-code {
+  overflow-wrap: anywhere;
+  font: 600 8pt/1.15 ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
 @media print {
@@ -900,6 +1070,3 @@ code {
 .speak-toggle input {
   accent-color: var(--accent);
 }
-
-
-

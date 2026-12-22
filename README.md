@@ -440,11 +440,20 @@ Two label styles are produced per spool and per location:
   scanner. A laser scanner is a keyboard wedge and cannot read QR, so a label
   for one must be 1D.
 
+`/labels` lets you choose both the code format and the page layout:
+
+- **Code format** — Code 128 for USB laser scanners, or QR for a phone camera
+  (including Spoolodex's own camera scanner).
+- **Layout** — the existing 30-up sticker sheet, or **large cards on plain
+  paper**: six 3in square cards per Letter or A4 page, with dashed cut guides.
+  The cards default to QR, show the record's name as well as its code, and can
+  be cut out and taped or laminated.
+
 `/labels` lists every live spool and location with a tick box for each, so a
 sheet holds only what still needs printing — tick a handful after adding new
 spools, rather than reprinting the whole set. Shift+click extends the last tick
 down a run of rows in the same column, and **Select unassigned** ticks the label
-box of every spool that has no bin yet. Each row offers two barcodes:
+box of every spool that has no bin yet. Each row offers two labels:
 
 | Tick | Code | Scanning it |
 |---|---|---|
@@ -456,8 +465,8 @@ The same pair applies to bins: `BIN-0002` moves a held spool into it, while
 `PRN-0001` is a target for a held spool, and `INFO-PRN-0001` lists what is
 loaded in it. An info label is a plain printed payload, not server state, so it
 works on a sticker that was printed before the record existed. Spools, bins,
-printers and info labels can share one sheet, and each series prints with its
-own pictogram.
+printers and info labels can share one sheet; the 30-up stock gives each series
+its own pictogram.
 
 `/labels?kind=spool` (or `kind=bin`, `kind=printer`) still prints every record of
 that kind on a print-ready 30-up Letter sheet, matching standard address-label
@@ -466,11 +475,17 @@ to page" moves every label off its die cut. Add `start` and `count` to print a
 blank numbered range before the spools exist, and `codes=SP-0001,INFO-BIN-0002`
 to print a chosen set from a link.
 
+The 30-up sheet still defaults to barcodes; add `format=qr` to put QR codes on
+that same stock. Add `layout=cards` for large QR cards, `format=barcode` to put
+1D codes on the cards, or `paper=a4` to use A4 instead of Letter. On QR sheets
+and cards the record's name is printed beside or above its code.
+
 A print run no longer has to start at the first die cut: **Labels already used
 on this sheet** (`skip=N`) leaves that many slots blank, so a part-used sheet
 can go through the printer again and the new labels land where the paper left
-off. **Change selection** returns to the picker with the same ticks, so adjusting
-a run does not mean re-ticking everything.
+off. This works for the six-card pages too. **Change selection** returns to the
+picker with the same ticks, format, layout and paper, so adjusting a run does
+not mean starting over.
 
 Pre-printed sheets that name things `SPOOL-0001` or `BIN-01` still scan: a code
 that does not match literally is retried in this app's own form (`SP-0001`,
