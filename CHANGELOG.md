@@ -152,7 +152,8 @@ All notable changes are recorded here. The format follows
   no-authentication warning up front, and SECURITY.md directs reports to
   GitHub's private vulnerability reporting. The workflows pin Actions to commit
   SHAs with least-privilege token permissions, use the maintained Zig setup
-  action, and are watched by Dependabot.
+  action, and are watched by Dependabot, which groups minor and patch updates
+  and leaves major updates for manual review.
 
 ### Changed
 
