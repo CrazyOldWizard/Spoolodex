@@ -61,7 +61,8 @@ please do not include vulnerability details in a public issue.
 
 ## Dependencies
 
-Dependabot is configured for Cargo, Docker and GitHub Actions updates.
+Dependabot is configured for Cargo, Docker and GitHub Actions updates. Minor
+and patch updates are grouped; major updates are left for manual review.
 `cargo deny` is not wired into CI yet. Third-party code is limited to the crates
 in `Cargo.toml`; the one vendored asset is `@zxing/browser` (MIT, see
 `static/vendor/ZXING-LICENSE.txt`).

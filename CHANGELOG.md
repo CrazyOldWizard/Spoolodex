@@ -152,7 +152,8 @@ All notable changes are recorded here. The format follows
   no-authentication warning up front, and SECURITY.md directs reports to
   GitHub's private vulnerability reporting. The workflows pin Actions to commit
   SHAs with least-privilege token permissions, use the maintained Zig setup
-  action, and are watched by Dependabot.
+  action, and are watched by Dependabot, which groups minor and patch updates
+  and leaves major updates for manual review.
 
 ### Changed
 
@@ -181,6 +182,9 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- **Tagged releases no longer try to attach the Buildx cache.** The publish job
+  now downloads only `spoolodex-*` artifacts, so the image builder's internal
+  cache artifact cannot block creating the GitHub Release.
 - **The ask box gave up before it searched.** A question whose slots matched
   nothing answered "I couldn't find any spool" even when a plain search of the
   same words would have found one — the fallback ran in the browser and changed
