@@ -32,7 +32,7 @@ RUN cargo clean -p spoolodex --release \
     && cargo build --release --locked \
     && test "$(stat -c %s target/release/spoolodex)" -gt 1000000
 
-FROM alpine:3.20 AS runtime
+FROM alpine:3.25 AS runtime
 
 RUN apk add --no-cache ca-certificates tzdata \
     && adduser -D -u 10001 -h /data spoolodex \
